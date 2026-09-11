@@ -4,6 +4,7 @@ namespace SteadyUa\Unicorn;
 
 use Composer\IO\IOInterface;
 use Composer\Package\CompletePackageInterface;
+use Composer\Package\PackageInterface;
 use Composer\Util\ProcessExecutor;
 use Symfony\Component\Console\Helper\ProgressBar;
 use Symfony\Component\Console\Helper\Table;
@@ -125,6 +126,7 @@ class Utils
     public function install(array $packages, string $options = '', bool $async = true): int
     {
         $commands = [];
+        /** @var PackageInterface $package */
         foreach ($packages as $package) {
             $pkgDir = realpath($package->getDistUrl());
             $cmd = 'rm -rf vendor composer.lock';

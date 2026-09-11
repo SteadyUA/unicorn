@@ -32,10 +32,14 @@ class DoctorCommand extends BaseCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        try {
-            $version = InstalledVersions::getPrettyVersion('steady-ua/unicorn') ?? 'unknown';
-        } catch (\OutOfBoundsException $e) {
-            $version = 'source/dev';
+        $version = 'source/dev';
+        $pluginRoot = \dirname(__DIR__, 2);
+        $installedPhpPath = \dirname($pluginRoot, 2) . '/composer/installed.php';
+        if (file_exists($installedPhpPath)) {
+            $installedData = require $installedPhpPath;
+            if (isset($installedData['versions']['steady-ua/unicorn']['pretty_version'])) {
+                $version = $installedData['versions']['steady-ua/unicorn']['pretty_version'];
+            }
         }
         $output->writeln("<info>Plugin Version:</info> $version");
 
@@ -50,8 +54,27 @@ class DoctorCommand extends BaseCommand
 
         $jsonPath = $this->provider->unicornJsonFile();
         $json = new JsonFile($jsonPath);
+        $queue = [];
         try {
             $config = $json->read();
+            $repos = $config['repositories'] ?? [];
+            if (empty($repos)) {
+                throw new \Exception("repositories is empty.");
+            }
+            $globs = [];
+            $pathPackageCounts = [];
+            foreach ($repos as $repo) {
+                if (isset($repo['type']) && $repo['type'] === 'path' && isset($repo['url'])) {
+                    $url = $repo['url'];
+                    $parts = explode('/', rtrim(ltrim($url, './'), '/'));
+                    if (count($parts) == 0 || !preg_match('/^[a-z0-9_]+$/i', $parts[0])) {
+                        throw new \Exception("Invalid path repository url: $url");
+                    }
+                    $globs[$url] = rtrim($root . '/' . ltrim($url, './'), '/');
+                    $pathPackageCounts[$url] = 0;
+                    $queue[] = $root . '/' . $parts[0];
+                }
+            }
             $output->writeln("<info>Config:</info> monorepo root composer.json is valid.");
         } catch (\Exception $e) {
             $output->writeln("\n<error>monorepo root composer.json is invalid: " . $e->getMessage() . "</error>");
@@ -59,60 +82,55 @@ class DoctorCommand extends BaseCommand
         }
 
         $output->writeln("\n<info>Checking package directories...</info>");
-        $repos = $config['repositories'] ?? [];
         $validPackages = 0;
-        
-        $baseDirs = [];
-        $globs = [];
-
-        // Collect all base directories and glob patterns
-        foreach ($repos as $repo) {
-            if (isset($repo['type']) && $repo['type'] === 'path' && isset($repo['url'])) {
-                $url = $repo['url'];
-                $absUrl = $root . '/' . ltrim($url, './');
-                $globs[] = $absUrl;
-
-                if (str_ends_with($url, '/*')) {
-                    $baseDir = rtrim(substr($url, 0, -2), '/');
-                    $absBaseDir = $root . '/' . ltrim($baseDir, './');
-                    $baseDirs[$absBaseDir] = $url;
-                } else {
-                    $baseDir = dirname($url);
-                    $absBaseDir = $root . '/' . ltrim($baseDir, './');
-                    $baseDirs[$absBaseDir] = $url;
-                }
-            }
-        }
-
         $notStable = $this->provider->getMinimumStability() !== 'stable';
-        foreach ($baseDirs as $absBaseDir => $originalUrl) {
-            if (!is_dir($absBaseDir)) {
-                continue;
-            }
+        
+        while (!empty($queue)) {
+            $currentDir = array_pop($queue);
+            $dirIterator = new \DirectoryIterator($currentDir);
 
-            $iterator = new DirectoryIterator($absBaseDir);
-            $pathPackageCount = 0;
-
-            foreach ($iterator as $item) {
+            foreach ($dirIterator as $item) {
                 if ($item->isDot() || !$item->isDir()) {
+                    continue;
+                }
+
+                $name = $item->getFilename();
+                // Ignore vendor, node_modules, and hidden directories
+                if ($name === 'vendor' || $name === 'node_modules' || str_starts_with($name, '.')) {
                     continue;
                 }
 
                 $itemPath = $item->getPathname();
                 $relPath = ltrim(str_replace($root, '', $itemPath), '/');
 
-                // Check if this directory matches ANY of the defined globs
-                $matchesGlob = false;
-                foreach ($globs as $glob) {
-                    if (fnmatch($glob, $itemPath)) {
-                        $matchesGlob = true;
+                // Find if this directory matches any of the glob patterns
+                $matchedUrl = null;
+                foreach ($globs as $url => $globStr) {
+                    if (fnmatch($globStr, $itemPath, FNM_PATHNAME)) {
+                        $matchedUrl = $url;
                         break;
                     }
                 }
 
-                if ($matchesGlob) {
-                    $composerJsonFile = $itemPath . '/composer.json';
-                    if (file_exists($composerJsonFile)) {
+                $composerJsonFile = $itemPath . '/composer.json';
+                $hasComposerJson = file_exists($composerJsonFile);
+
+                $shouldRecurse = true;
+
+                if ($matchedUrl === null) {
+                    // 2.1: Doesn't match glob, but has composer.json -> Misplaced Directory
+                    if ($hasComposerJson) {
+                        $output->writeln("  <error>Misplaced Directory:</error> Directory <comment>./$relPath</comment> does not match any package glob pattern.");
+                        $shouldRecurse = false; // Found a package (even if misplaced), no need to go deeper
+                    }
+                } else {
+                    // Matches glob
+                    if (!$hasComposerJson) {
+                        // 2.2.1: Matches glob but no composer.json
+                        $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> matches glob but has no composer.json.");
+                        $shouldRecurse = false; // Matches the intended depth, but invalid. Stop here.
+                    } else {
+                        // 2.2.2: Matches glob and has composer.json -> validate
                         try {
                             $jsonFile = new JsonFile($composerJsonFile);
                             $jsonData = $jsonFile->read();
@@ -130,7 +148,7 @@ class DoctorCommand extends BaseCommand
                             );
                             $loader->load($jsonData);
 
-                            $pathPackageCount++;
+                            $pathPackageCounts[$matchedUrl]++;
                             $validPackages++;
                         } catch (ParsingException $e) {
                             $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> has an invalid composer.json: " . $e->getMessage());
@@ -145,18 +163,23 @@ class DoctorCommand extends BaseCommand
                                 $output->writeln("    - " . $errorLine);
                             }
                         }
-                    } else {
-                        $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> matches glob but has no composer.json.");
+                        
+                        $shouldRecurse = false; // Valid package found, no need to go deeper
                     }
-                } else {
-                    $output->writeln("  <error>Misplaced Directory:</error> Directory <comment>./$relPath</comment> does not match any package glob pattern.");
+                }
+
+                if ($shouldRecurse) {
+                    $queue[] = $itemPath;
                 }
             }
-            $output->writeln("  Path <comment>$originalUrl</comment>: Found $pathPackageCount valid packages.");
+        }
+
+        foreach ($pathPackageCounts as $url => $count) {
+            $output->writeln("  Path <comment>$url</comment>: Found $count valid packages.");
         }
 
         $output->writeln("\n<info>Checking initialization...</info>");
-        if (!file_exists($root . '/composer.lock') && !is_dir($root . '/vendor')) {
+        if (!file_exists($root . '/composer.lock') || !is_dir($root . '/vendor')) {
             $output->writeln("  <error>Not initialized.</error> Run <comment>uni:install</comment> to initialize the monorepo.");
             return self::SUCCESS;
         }

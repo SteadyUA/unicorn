@@ -291,6 +291,7 @@ class Provider
         $unicornDir = $this->getDir();
         $uniConfig = [
             'name' => 'local/unicorn',
+            'version' => '1.0.0',
             'type' => 'metapackage',
             'require' => [],
             'config' => [
@@ -365,10 +366,10 @@ class Provider
 
     public function localRepo(): CompositeRepository
     {
-        static $repo;
-        if (isset($repo)) {
-            return $repo;
-        }
+        /* static $repo; */
+        /* if (isset($repo)) { */
+        /*     return $repo; */
+        /* } */
 
         $rm = $this->composer->getRepositoryManager();
         $repo = new CompositeRepository([]);
