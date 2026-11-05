@@ -3,19 +3,25 @@
 namespace SteadyUa\Unicorn\Action;
 
 use Composer\IO\IOInterface;
+use Composer\Package\PackageInterface;
 
 class ReqBackupAction extends AbstractAction
 {
     private FileBackup $backup;
 
+    /**
+     * @param array $changes
+     * @param PackageInterface[] $install packages whose vendor and composer.lock are moved to backup
+     */
     public function __construct(
-        array $changes
+        array $changes,
+        array $install
     ) {
         $this->backup = new FileBackup();
         foreach ($changes as $change) {
             $this->backup->addFile($this->packageFile($change['pkg']));
-            $this->backup->addFile($this->packageLockFile($change['pkg']));
         }
+        $this->addInstallBackup($this->backup, $install);
     }
 
     public function exec(IOInterface $io): void

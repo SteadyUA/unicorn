@@ -64,4 +64,18 @@ abstract class AbstractAction
     {
         return $package->getDistUrl()  . '/composer.lock';
     }
+
+    protected function packageVendorDir(PackageInterface $package): string
+    {
+        return $package->getDistUrl()  . '/vendor';
+    }
+
+    /** @param PackageInterface[] $packages */
+    protected function addInstallBackup(FileBackup $backup, array $packages): void
+    {
+        foreach ($packages as $package) {
+            $backup->addMove($this->packageVendorDir($package));
+            $backup->addMove($this->packageLockFile($package));
+        }
+    }
 }

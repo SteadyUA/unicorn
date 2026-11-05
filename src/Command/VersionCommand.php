@@ -82,7 +82,7 @@ class VersionCommand extends BaseCommand
         $install = $this->provider->getDepends($package, true);
         $install = [$package->getName() => $package] + $install;
 
-        $backupCmd = new VerBackupAction($package, $blocked);
+        $backupCmd = new VerBackupAction($package, $blocked, $install);
         $updateCmd = new VerUpdateFilesAction(
             $package,
             $blocked,

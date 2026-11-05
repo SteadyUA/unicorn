@@ -3,3 +3,4 @@
 /vendor/
 /ui/script/cache*
 /.cache
+/.devcontainer/.devpod-internal/

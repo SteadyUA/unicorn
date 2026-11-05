@@ -100,7 +100,7 @@ class UpdateCommand extends BaseCommand
         }
 
         $utils = new Utils($io, $output);
-        $backupCmd = new ReqBackupAction($changes);
+        $backupCmd = new ReqBackupAction($changes, $install);
         $updateCmd = new ReqUpdateFilesAction($changes);
         $tryInstallCmd = new ReqTryInstallAction($localPackages);
         $installCmd = new InstallAction($utils, $install);

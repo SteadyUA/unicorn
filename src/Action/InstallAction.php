@@ -43,15 +43,4 @@ class InstallAction extends AbstractAction
 
         parent::exec($io);
     }
-
-    public function undo(IOInterface $io): void
-    {
-        $io->write('<info>installing after rollback</info> ');
-        $res = $this->utils->install($this->packages, '', $this->async);
-        if ($res > 0) {
-            throw new RuntimeException('installing after rollback failed', -2);
-        }
-
-        parent::undo($io);
-    }
 }
