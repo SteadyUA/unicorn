@@ -100,7 +100,7 @@ class UpdateCommand extends BaseCommand
         }
 
         $utils = new Utils($io, $output);
-        $backupCmd = new ReqBackupAction($changes, $install);
+        $backupCmd = new ReqBackupAction($changes, $install, $this->provider->getDir() . '/composer.lock');
         $updateCmd = new ReqUpdateFilesAction($changes);
         $tryInstallCmd = new ReqTryInstallAction($localPackages);
         $installCmd = new InstallAction($utils, $install);
@@ -116,12 +116,11 @@ class UpdateCommand extends BaseCommand
             ->setNext($tryInstallCmd)
             ->setNext($installCmd)
         ;
-        AbstractAction::runCmd($cmd, $io);
-
-        return self::SUCCESS;
+        return AbstractAction::runCmd($cmd, $io) ? self::FAILURE : self::SUCCESS;
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void
     {
+        $this->provider->beforeCommand($this->getName(), $this->getIO());
     }
 }

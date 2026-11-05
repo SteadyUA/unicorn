@@ -13,13 +13,18 @@ class VerBackupAction extends AbstractAction
      * @param PackageInterface $package
      * @param PackageInterface[] $blocked
      * @param PackageInterface[] $install packages whose vendor and composer.lock are moved to backup
+     * @param string|null $monorepoLockFile monorepo composer.lock, copied to backup
      */
     public function __construct(
         PackageInterface $package,
         array $blocked,
-        array $install
+        array $install,
+        ?string $monorepoLockFile = null
     ) {
         $this->backup = new FileBackup();
+        if ($monorepoLockFile !== null) {
+            $this->backup->addFile($monorepoLockFile);
+        }
         $this->backup->addFile($this->packageFile($package));
         foreach ($blocked as $blockedPackage) {
             $this->backup->addFile($this->packageFile($blockedPackage));

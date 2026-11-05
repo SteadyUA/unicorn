@@ -77,5 +77,6 @@ class InstallCommand extends BaseCommand
 
     protected function initialize(InputInterface $input, OutputInterface $output): void
     {
+        $this->provider->beforeCommand($this->getName(), $this->getIO());
     }
 }

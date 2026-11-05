@@ -6,6 +6,8 @@ use Composer\Composer;
 use Composer\Installer\MetapackageInstaller;
 use Composer\Package\PackageInterface;
 use SteadyUa\Unicorn\Provider;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 
 class ShowCommand extends \Composer\Command\ShowCommand
 {
@@ -31,6 +33,13 @@ class ShowCommand extends \Composer\Command\ShowCommand
 <info>composer uni:show -D -P</info>   show local packages path
 
 EOT);
+    }
+
+    protected function initialize(InputInterface $input, OutputInterface $output): void
+    {
+        // PRE_COMMAND_RUN goes to the dispatcher of uniComposer, where the plugin is not loaded
+        $this->provider->beforeCommand($this->getName(), $this->getIO());
+        parent::initialize($input, $output);
     }
 
     public function tryComposer(bool $disablePlugins = null, bool $disableScripts = null): Composer

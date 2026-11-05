@@ -52,10 +52,10 @@ class Utils
             return 0;
         }
 
+        $commands = [];
         foreach ($tasks as $pkgName => $scripts) {
             $package = $depends[$pkgName];
             $pkgDir = $package->getDistUrl();
-            $commands = [];
             foreach ($scripts as $script) {
                 $cmd = 'composer run ' . $script;
                 $commands[] = [

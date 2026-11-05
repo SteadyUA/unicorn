@@ -18,6 +18,8 @@ use Composer\Package\Version\VersionParser;
 use Composer\Repository\CompositeRepository;
 use Composer\Repository\InstalledRepository;
 use Composer\Repository\RepositoryInterface;
+use Composer\Repository\RepositoryManager;
+use Composer\Package\Link;
 use Composer\Semver\Constraint\Constraint;
 use Composer\Util\Platform;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -30,10 +32,28 @@ class Provider
     /** @var array<string, string> local package name => version */
     private array $localRequires = [];
     private Composer $composer;
+    /** repository manager of the current composer.json, before the monorepo root adoption */
+    private RepositoryManager $repositoryManager;
+    /** @var Link[]|null requires of the root composer.json, before the adoption */
+    private ?array $rootRequires = null;
+    private ?string $rootError = null;
+    private bool $rootPrepared = false;
+
+    /** Commands in the monorepo root that must not refresh the monorepo lock beforehand */
+    private const ROOT_NO_REFRESH = [
+        // resolve dependencies themselves
+        'update', 'require', 'remove',
+        // do not depend on the lock
+        'run-script', 'exec', 'config', 'about',
+        'uni:version', 'uni:update', 'uni:doctor',
+    ];
+    /** Commands allowed in the monorepo root even when the monorepo model failed to load */
+    private const ROOT_SAFE = ['run-script', 'exec', 'config', 'about', 'uni:doctor'];
 
     public function __construct(string $cwd, Composer $composer)
     {
         $this->composer = $composer;
+        $this->repositoryManager = $composer->getRepositoryManager();
         $this->pathUtil = new PathUtil($cwd);
         $unicornJsonFile = $this->findUnicornJsonFile($cwd);
         if ($unicornJsonFile) {
@@ -119,7 +139,7 @@ class Provider
     public function setupUniComposer(IOInterface $io): void
     {
         $currentPackageName = $this->composer->getPackage()->getName();
-        $isRoot = $currentPackageName == '__root__';
+        $isRoot = $currentPackageName == '__root__' || $this->isMonorepoRoot();
         if (!$isRoot && !$this->localRepo()->findPackage($currentPackageName, '*')) {
             return;
         }
@@ -315,11 +335,25 @@ class Provider
     /**
      * Turns the root Composer instance into the monorepo model, so that native commands
      * (install, update, require, remove, show, why, audit...) operate on the monorepo lock.
+     * Called on plugin activation; a failure is reported by beforeCommand().
      */
     public function adoptRootComposer(IOInterface $io): void
     {
+        try {
+            $this->doAdoptRootComposer($io);
+            $this->rootError = null;
+        } catch (\Throwable $e) {
+            $this->rootError = $e->getMessage();
+        }
+    }
+
+    private function doAdoptRootComposer(IOInterface $io): void
+    {
+        // rebuild from the current files (the lock may have been refreshed in between)
+        $this->uniComposer = null;
         $uniComposer = $this->uniComposer($io);
         $rootPackage = $this->composer->getPackage();
+        $this->rootRequires ??= $rootPackage->getRequires();
 
         // local packages + root's own requires (root wins on the same name)
         $requires = (new ArrayLoader())->parseLinks(
@@ -328,7 +362,7 @@ class Provider
             'requires',
             $this->localRequires
         );
-        foreach ($rootPackage->getRequires() as $name => $link) {
+        foreach ($this->rootRequires as $name => $link) {
             $requires[$name] = $link;
         }
         $rootPackage->setRequires($requires);
@@ -336,7 +370,45 @@ class Provider
         $this->composer->setRepositoryManager($uniComposer->getRepositoryManager());
         $this->composer->setLocker($uniComposer->getLocker());
         $dm = $this->composer->getDownloadManager();
-        $dm->setDownloader('path', new LocalPathDownloader($dm->getDownloader('path'), $io));
+        $pathDownloader = $dm->getDownloader('path');
+        if (!$pathDownloader instanceof LocalPathDownloader) {
+            $dm->setDownloader('path', new LocalPathDownloader($pathDownloader, $io));
+        }
+    }
+
+    /**
+     * Runs once before a command in the monorepo root (from PRE_COMMAND_RUN or the uni command itself):
+     * refreshes the monorepo lock with the local package changes, unless the command resolves
+     * dependencies itself or does not need the lock.
+     */
+    public function beforeCommand(string $command, IOInterface $io): void
+    {
+        if ($this->rootPrepared || !$this->isMonorepoRoot()) {
+            return;
+        }
+        $this->rootPrepared = true;
+
+        if (isset($this->rootError)) {
+            if (in_array($command, self::ROOT_SAFE, true)) {
+                return;
+            }
+            $io->writeError(" \xf0\x9f\xa6\x84 <error> Initialization error </error>");
+            $io->writeError('<error>' . $this->rootError . '</error>');
+            exit(1);
+        }
+
+        if (in_array($command, self::ROOT_NO_REFRESH, true)) {
+            return;
+        }
+
+        try {
+            $this->setupUniComposer($io); // exits on a dependency error
+            $this->doAdoptRootComposer($io);
+        } catch (\Throwable $e) {
+            $io->writeError(" \xf0\x9f\xa6\x84 <error> Initialization error </error>");
+            $io->writeError('<error>' . $e->getMessage() . '</error>');
+            exit(1);
+        }
     }
 
     public function uniComposer(IOInterface $io = null): Composer
@@ -481,12 +553,7 @@ class Provider
 
     public function localRepo(): CompositeRepository
     {
-        /* static $repo; */
-        /* if (isset($repo)) { */
-        /*     return $repo; */
-        /* } */
-
-        $rm = $this->composer->getRepositoryManager();
+        $rm = $this->repositoryManager;
         $repo = new CompositeRepository([]);
 
         foreach ($this->reposFromFile($this->config) as $cfg) {

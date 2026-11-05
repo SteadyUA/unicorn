@@ -82,7 +82,7 @@ class VersionCommand extends BaseCommand
         $install = $this->provider->getDepends($package, true);
         $install = [$package->getName() => $package] + $install;
 
-        $backupCmd = new VerBackupAction($package, $blocked, $install);
+        $backupCmd = new VerBackupAction($package, $blocked, $install, $this->provider->getDir() . '/composer.lock');
         $updateCmd = new VerUpdateFilesAction(
             $package,
             $blocked,
@@ -107,5 +107,6 @@ class VersionCommand extends BaseCommand
 
     protected function initialize(InputInterface $input, OutputInterface $output): void
     {
+        $this->provider->beforeCommand($this->getName(), $this->getIO());
     }
 }

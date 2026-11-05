@@ -97,6 +97,69 @@ class RootComposerTest extends IntegrationTestCase
         $this->assertTrue(is_link($this->fixtureDir . '/vendor/demo/logger'), 'vendor must stay untouched');
     }
 
+    public function testRootInstallRefreshesLockWithLocalPackageChanges(): void
+    {
+        $this->assertSuccessful($this->runComposerCommand(['install']));
+        $this->changeLoggerScript();
+
+        $process = $this->runComposerCommand(['install']);
+
+        $this->assertSuccessful($process);
+        $this->assertStringNotContainsString('lock file is not up to date', $process->getErrorOutput());
+        $this->assertLockHasChangedLoggerScript(true);
+    }
+
+    /**
+     * The command is detected by its resolved name: abbreviations and options before it work.
+     */
+    public function testCommandIsDetectedByResolvedName(): void
+    {
+        $this->assertSuccessful($this->runComposerCommand(['install']));
+        $this->changeLoggerScript();
+
+        // "upd" = update: resolves itself, the dry run must not touch the lock
+        $this->assertSuccessful($this->runComposerCommand(['upd', '--dry-run']));
+        $this->assertLockHasChangedLoggerScript(false);
+
+        // uni command with an option before it refreshes the lock
+        $this->assertSuccessful($this->runComposerCommand(['-v', 'uni:show']));
+        $this->assertLockHasChangedLoggerScript(true);
+    }
+
+    public function testDoctorRunsWhenMonorepoModelFails(): void
+    {
+        file_put_contents($this->fixtureDir . '/packages/utils/composer.json', '{ broken');
+
+        $process = $this->runComposerCommand(['uni:doctor']);
+
+        $this->assertStringNotContainsString('Initialization error', $process->getErrorOutput());
+        $this->assertStringContainsString('Unicorn', $process->getOutput() . $process->getErrorOutput());
+    }
+
+    private function changeLoggerScript(): void
+    {
+        $this->editJson('packages/logger/composer.json', function (array $json) {
+            $json['scripts']['test'] = "echo 'changed'";
+            return $json;
+        });
+    }
+
+    private function assertLockHasChangedLoggerScript(bool $expected): void
+    {
+        $lock = $this->readJson('composer.lock');
+        foreach ($lock['packages'] as $package) {
+            if ($package['name'] === 'demo/logger') {
+                $this->assertSame(
+                    $expected,
+                    ($package['scripts']['test'] ?? null) === ["echo 'changed'"],
+                    $expected ? 'lock must be refreshed' : 'lock must not be refreshed'
+                );
+                return;
+            }
+        }
+        $this->fail('demo/logger is not in the lock');
+    }
+
     private function assertSuccessful(Process $process): void
     {
         $this->assertTrue(

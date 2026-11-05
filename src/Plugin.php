@@ -3,10 +3,13 @@
 namespace SteadyUa\Unicorn;
 
 use Composer\Composer;
+use Composer\EventDispatcher\EventSubscriberInterface;
 use Composer\IO\IOInterface;
 use Composer\Plugin\Capability\CommandProvider;
 use Composer\Plugin\Capable;
+use Composer\Plugin\PluginEvents;
 use Composer\Plugin\PluginInterface;
+use Composer\Plugin\PreCommandRunEvent;
 use SteadyUa\Unicorn\Command\BuildCommand;
 use SteadyUa\Unicorn\Command\InstallCommand;
 use SteadyUa\Unicorn\Command\WhyNotCommand;
@@ -20,31 +23,27 @@ use SteadyUa\Unicorn\Command\VersionCommand;
 use SteadyUa\Unicorn\Command\DoctorCommand;
 use SteadyUa\Unicorn\Command\SplitCommand;
 
-class Plugin implements PluginInterface, Capable, CommandProvider
+class Plugin implements PluginInterface, Capable, CommandProvider, EventSubscriberInterface
 {
     private static Provider $provider;
+    private static IOInterface $io;
 
     public function activate(Composer $composer, IOInterface $io)
     {
         self::$provider = new Provider(getcwd(), $composer);
+        self::$io = $io;
         if (!self::$provider->isActive()) {
             return;
         }
 
-        $task = $GLOBALS['argv'][1] ?? 'help';
-
-        // PROTOTYPE: native composer commands in the monorepo root run against the monorepo model
-        if (self::$provider->isMonorepoRoot() && !str_starts_with($task, 'uni:')) {
-            try {
-                self::$provider->adoptRootComposer($io);
-            } catch (\Throwable $e) {
-                $io->writeError(" \xf0\x9f\xa6\x84 <error> Initialization error </error>");
-                $io->writeError('<error>' . $e->getMessage() . '</error>');
-                exit(1);
-            }
+        // Monorepo root: commands run against the monorepo model.
+        // The lock refresh, which depends on the command, is done in Provider::beforeCommand().
+        if (self::$provider->isMonorepoRoot()) {
+            self::$provider->adoptRootComposer($io);
             return;
         }
 
+        $task = $GLOBALS['argv'][1] ?? 'help';
         if (in_array(
             $task,
             ['help', 'run', 'run-script', 'exec', 'config', 'about', 'uni:version', 'uni:update', 'uni:doctor']
@@ -83,6 +82,20 @@ class Plugin implements PluginInterface, Capable, CommandProvider
             new BuildCommand(self::$provider),
             new SplitCommand(self::$provider),
         ]);
+    }
+
+    public static function getSubscribedEvents(): array
+    {
+        return [
+            PluginEvents::PRE_COMMAND_RUN => 'onPreCommandRun',
+        ];
+    }
+
+    public function onPreCommandRun(PreCommandRunEvent $event): void
+    {
+        if (isset(self::$provider) && self::$provider->isActive()) {
+            self::$provider->beforeCommand($event->getCommand(), self::$io);
+        }
     }
 
     public function getCapabilities(): array
