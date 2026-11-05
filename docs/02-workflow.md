@@ -49,6 +49,18 @@ composer uni:update "guzzlehttp/guzzle ^7.0"
 > composer uni:why-not guzzlehttp/guzzle ^7.0
 > ```
 
+### Raising a Transitive Dependency
+
+Sometimes a package that no local package requires directly must be updated, e.g. when a security advisory is published for `symfony/filesystem`, which comes in only through `symfony/config`. Adding it to some package's `composer.json` just to set a minimum version would be misleading. Instead, set the floor for the whole monorepo:
+
+```bash
+composer uni:update --conflict "symfony/filesystem:^7.4.23"
+```
+
+This adds `"symfony/filesystem": "<7.4.23"` to the `conflict` section of the root `composer.json`, updates the monorepo lock and reinstalls the local packages that use the package, directly or transitively. See [Monorepo-wide Constraints](./01-getting-started.md#monorepo-wide-constraints) for details.
+
+Without the option, `uni:update` asks what to do when no local package requires the given package. Use `--root` instead of `--conflict` to add the package to the root `require` section.
+
 ## 3. Bumping Local Package Versions
 
 Local packages must have a semantic version defined in their `composer.json` (e.g., `"version": "1.0.0"`). Dependent packages can then require them using version constraints, such as `"require": { "my-org/logger": "^1.0" }`.

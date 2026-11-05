@@ -49,7 +49,7 @@ The `"repositories"` block uses standard Composer syntax. The folder structure i
 - You can use nested wildcards for deeper grouping by feature or context. For example, using `"url": "./packages/*/*"`, you could place payment-related packages inside `packages/billing/` and delivery-related packages inside `packages/shipment/`.
 - You can also configure other types of Composer repositories (e.g., `vcs`, `composer` for private registries). However, packages loaded from these remote repositories are treated strictly as standard third-party dependencies, not as local monorepo packages.
 
-As this is simply a monorepo root description, fields like `name`, `description`, and `require` are not needed.
+As this is simply a monorepo root description, fields like `name` and `description` are not needed. The `require`, `require-dev` and `conflict` sections are optional: they define constraints for the whole monorepo (see [Monorepo-wide Constraints](#monorepo-wide-constraints)).
 
 ### Typical Directory Structure
 
@@ -89,6 +89,8 @@ Unicorn will:
 3. Download third-party libraries into a shared `vendor/` directory at the root (to save disk space and time).
 4. Symlink the required libraries back into the individual `vendor/` folders of each package, ensuring **strict autoloader isolation**.
 
+To install only the shared root `vendor/` (without the package-level `vendor/` folders), run the standard `composer install` in the monorepo root (see [Composer Commands in the Monorepo Root](#composer-commands-in-the-monorepo-root)).
+
 ## Version Control (Git) Recommendations
 
 - The root `composer.lock` file **should** be kept under version control (e.g., Git).
@@ -104,9 +106,43 @@ composer.lock
 
 ## Troubleshooting
 
-If initialization fails with **Initialization error**, it usually means one of your local packages has an invalid `composer.json` file. Run `composer uni:doctor` to diagnose the exact state of your monorepo and pinpoint the issue.
+If initialization fails with **Initialization error**, it usually means one of your local packages has an invalid `composer.json` file. Run `composer uni:doctor` to diagnose the exact state of your monorepo and pinpoint the issue. In the monorepo root, the command stops with this error instead of running against an incomplete dependency tree; `uni:doctor`, `config`, `about`, `run-script` and `exec` still work.
 
 If you encounter a **Dependency error**, carefully read the error output. If it states that a package version is `dev-main` (or `[dev-main]`), this means that the package is missing its `"version"` field in `composer.json`. Remember that every local package in the monorepo must have an explicitly defined version.
+
+## Monorepo-wide Constraints
+
+The root `composer.json` can contain the standard `require`, `require-dev` and `conflict` sections. They apply to the whole monorepo without belonging to any local package:
+
+```json
+{
+    "type": "monorepo",
+    "repositories": [
+        { "type": "path", "url": "./packages/*" }
+    ],
+    "conflict": {
+        "symfony/filesystem": "<7.4.23"
+    }
+}
+```
+
+- **`conflict`** forbids versions without making the package a dependency. This is the way to raise the floor of a **transitive** dependency, e.g. after a security advisory: here `symfony/filesystem` is required only by `symfony/config`, and no local package should require it just to set a minimum version.
+- **`require`** / **`require-dev`** add a dependency of the monorepo itself: the package is installed into the root `vendor/` even if no local package uses it. A constraint for a package that local packages also require is combined with theirs.
+
+The constraints are taken into account when the monorepo `composer.lock` is resolved. Packages that no longer satisfy them are updated automatically on the next `uni:install`, `composer install` in a package or in the root. Package-level installs and `uni:build` only see the versions from the monorepo lock, so they get the same versions without extra configuration. Packages published with `uni:split` and installed outside the monorepo are not affected.
+
+The easiest way to add or change such a constraint is `uni:update` with the `--conflict` or `--root` option (see [`uni:update`](./03-commands.md#composer-uniupdate-options-packages)), or the standard `composer require` in the monorepo root.
+
+## Composer Commands in the Monorepo Root
+
+Standard Composer commands executed in the monorepo root work on the monorepo itself: on the shared `vendor/` directory and the root `composer.lock` with all local packages.
+
+- `composer install` installs the shared `vendor/`. Changes in local packages' `composer.json` files are synced to the lock first, like with `uni:install`.
+- `composer update [<packages>]` updates the monorepo lock (e.g. `composer update symfony/filesystem`). All standard options work, including `--dry-run` and `--with-all-dependencies`.
+- `composer require` / `composer remove` edit the root `require` section (see [Monorepo-wide Constraints](#monorepo-wide-constraints)).
+- `composer show`, `why`, `why-not` and `audit` report on the monorepo dependencies.
+
+> **Warning**: With `--no-plugins` Composer does not load Unicorn and treats the root `composer.json` as an empty project: `composer update --no-plugins` in the root would remove all packages from the lock. Do not disable plugins in the monorepo root.
 
 ## Additional Configuration Options
 

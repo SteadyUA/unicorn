@@ -23,18 +23,27 @@ composer uni:install
 
 ---
 
-### `composer uni:update <packages>...`
+### `composer uni:update [options] <packages>...`
 Updates the specified packages across all dependents in the monorepo.
 - Supports changing constraints on the fly: e.g., `composer uni:update "foo/bar:^1.0"`, `composer uni:update foo/bar=^1.0` or `composer uni:update "foo/bar ^1.0"`.
 - If no constraint is given, the constraint is set to the minor version of the currently locked package (e.g., locked `1.4.2` becomes `^1.4`).
 - Use `self` to refer to the package in the current directory.
-- Fails if no package in the monorepo depends on the given package.
-- Edits `composer.json` files safely (reverts them if the update fails).
+- If the package is already listed in the `require`, `require-dev` or `conflict` section of the root `composer.json` (see [Monorepo-wide Constraints](01-getting-started.md#monorepo-wide-constraints)), the constraint is updated there as well.
+- If no local package requires the given package (e.g., it is a transitive dependency), the command asks whether to add the constraint to the root `require` or `conflict` section. In non-interactive mode (`-n`) it fails unless `--root` or `--conflict` is given.
+- After the `composer.json` files are changed, the monorepo lock is updated and the affected packages, including the ones that use the package transitively, are reinstalled.
+- Edits files safely: the changed `composer.json` files and the monorepo `composer.lock` are restored if the update fails.
 - Executes scripts defined in `post-update-scripts` (in the root `composer.json`) after a successful update. See [Additional Configuration Options](01-getting-started.md#additional-configuration-options) for an example.
 
-**Example:**
+**Options:**
+- `--root`: Also write the constraint to the `require` section of the root `composer.json`, without asking. A package that is not installed yet can be added this way (a constraint is required).
+- `--conflict`: Write the constraint to the `conflict` section of the root `composer.json` instead. The lower bound of the constraint becomes the conflict: `^7.4.23` is written as `<7.4.23`, so older versions are forbidden while the package does not become a dependency. Constraints without a lower bound (e.g. `<3.0`) are rejected.
+
+**Examples:**
 ```bash
 composer uni:update "guzzlehttp/guzzle ^7.0"
+
+# raise the minimum version of a transitive dependency for the whole monorepo
+composer uni:update --conflict "symfony/filesystem:^7.4.23"
 ```
 
 ---

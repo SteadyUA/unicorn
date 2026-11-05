@@ -8,6 +8,26 @@ Versions correspond to git tags (`vX.Y.Z`).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-05
+
+### Added
+- Monorepo-wide constraints: the `require`, `require-dev` and `conflict` sections of the root `composer.json` are applied when the monorepo `composer.lock` is resolved. A root `conflict` raises the minimum version of a transitive dependency without adding it to any package. Packages that no longer satisfy the root constraints are updated automatically on the next install.
+- Standard Composer commands in the monorepo root work on the monorepo: `composer install` installs the shared `vendor` (syncing local package changes to the lock first), `composer update` updates the monorepo lock, `composer require` / `composer remove` edit the root `require` section, `show` / `why` / `why-not` / `audit` report on the monorepo.
+- `uni:update`: `--root` and `--conflict` options write the constraint to the root `require` or `conflict` section. For a package that no local package requires (e.g. a transitive dependency), the command asks where to write the constraint instead of failing; an existing root entry is always updated.
+- `uni:update` and `uni:version` back up the monorepo `composer.lock` (and `uni:update` the root `composer.json`) and restore them on rollback.
+
+### Changed
+- `uni:update` for a package that is not a local one refreshes the monorepo lock with `composer install` in the monorepo root instead of reinstalling every local package; only the affected packages are reinstalled afterwards.
+- Commands are detected by their resolved name (`PRE_COMMAND_RUN`) in the monorepo root, so abbreviations (`upd`) and options before the command name work.
+- A changed lock hash with all locked versions still valid now rewrites the lock once instead of reinstalling the monorepo on every command.
+
+### Fixed
+- `composer update` in the monorepo root resolved the root as an empty project and removed all packages from the lock. If the monorepo cannot be loaded (e.g. an invalid `composer.json` of a local package), commands in the root now stop with an error instead (except `uni:doctor`, `config`, `about`, `run-script`, `exec`).
+- `uni:update` returned exit code 0 when the update failed and was rolled back.
+- `uni:update` with several packages reused the dependents of the previous package, and a package without local dependents was processed with an empty change set instead of being reported.
+- `post-update-scripts` ran only for the last affected package; the other packages were reported as `Ok` without running.
+- The monorepo root was not detected when its `composer.json` had a `name`.
+
 ## [2.1.1] - 2026-11-05
 
 ### Added
@@ -115,7 +135,8 @@ First tagged release.
 - Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
 - Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
 
-[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/SteadyUA/unicorn/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/SteadyUA/unicorn/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/SteadyUA/unicorn/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/SteadyUA/unicorn/compare/v2.0.0...v2.0.1

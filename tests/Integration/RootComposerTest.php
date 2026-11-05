@@ -133,7 +133,10 @@ class RootComposerTest extends IntegrationTestCase
         $process = $this->runComposerCommand(['uni:doctor']);
 
         $this->assertStringNotContainsString('Initialization error', $process->getErrorOutput());
-        $this->assertStringContainsString('Unicorn', $process->getOutput() . $process->getErrorOutput());
+        $this->assertStringContainsString(
+            'Invalid Package: Directory ./packages/utils',
+            $process->getOutput() . $process->getErrorOutput()
+        );
     }
 
     private function changeLoggerScript(): void
