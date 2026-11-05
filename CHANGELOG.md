@@ -8,6 +8,15 @@ Versions correspond to git tags (`vX.Y.Z`).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-11-05
+
+### Added
+- `CHANGELOG.md`.
+
+### Fixed
+- `uni:split`: `remote-tag-prefix` set in the root `composer.json` (`extra.uni-split`) was ignored; only the per-package setting worked.
+- Documentation: broken links, incorrect `uni:why-not` usage example, and missing or outdated details for `uni:why`, `uni:namespace`, `uni:version`, `uni:update`, `uni:install`, `uni:build`, `uni:doctor`, `uni:show` and `uni:split`.
+
 ## [2.1.0] - 2026-11-05
 
 ### Changed
@@ -16,10 +25,6 @@ Versions correspond to git tags (`vX.Y.Z`).
 
 ### Removed
 - Reinstalling packages on rollback in `InstallAction`; the backup restores the previous `vendor` state instead.
-
-### Fixed
-- `uni:split`: `remote-tag-prefix` set in the root `composer.json` (`extra.uni-split`) was ignored; only the per-package setting worked.
-- Documentation: broken links, incorrect `uni:why-not` usage example, and missing or outdated details for `uni:why`, `uni:namespace`, `uni:version`, `uni:update`, `uni:install`, `uni:build`, `uni:doctor`, `uni:show` and `uni:split`.
 
 ## [2.0.1] - 2026-09-11
 
@@ -110,7 +115,8 @@ First tagged release.
 - Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
 - Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
 
-[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/SteadyUA/unicorn/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/SteadyUA/unicorn/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/SteadyUA/unicorn/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/SteadyUA/unicorn/compare/v1.9.0...v2.0.0
