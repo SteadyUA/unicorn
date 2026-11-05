@@ -17,6 +17,7 @@ use Composer\Package\PackageInterface;
 use Composer\Package\Version\VersionParser;
 use Composer\Repository\CompositeRepository;
 use Composer\Repository\InstalledRepository;
+use Composer\Repository\RepositoryInterface;
 use Composer\Semver\Constraint\Constraint;
 use Composer\Util\Platform;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -26,6 +27,8 @@ class Provider
     private array $config = [];
     private PathUtil $pathUtil;
     private ?Composer $uniComposer;
+    /** @var array<string, string> local package name => version */
+    private array $localRequires = [];
     private Composer $composer;
 
     public function __construct(string $cwd, Composer $composer)
@@ -138,6 +141,7 @@ class Provider
 
         $isLocked = $uniComposer->getLocker()->isLocked();
         $isFresh = $isLocked && $uniComposer->getLocker()->isFresh();
+        $isHashFresh = $isFresh;
         $vendorExists = file_exists($uniComposer->getConfig()->get('vendor-dir'));
 
         if ($isLocked) {
@@ -230,6 +234,21 @@ class Provider
                     }
                 }
 
+                // root require / require-dev / conflict
+                $updateList = array_values(array_unique(array_merge(
+                    $updateList,
+                    $this->rootUpdateList($lockedRepo)
+                )));
+
+                // The lock hash is stale (e.g. a root constraint changed) but every locked version is
+                // still acceptable: re-resolve only the local path packages, which keeps all other
+                // versions and rewrites the lock with the current hash.
+                if (!$updateList && !$isHashFresh) {
+                    foreach ($localRepo->getPackages() as $package) {
+                        $updateList[] = $package->getName();
+                    }
+                }
+
                 if ($updateList) {
                     $install
                         ->setUpdate(true)
@@ -280,6 +299,46 @@ class Provider
         }
     }
 
+    /**
+     * True when the current Composer instance was created from the monorepo root composer.json.
+     */
+    public function isMonorepoRoot(): bool
+    {
+        if (!$this->isActive()) {
+            return false;
+        }
+        $composerFile = realpath(Factory::getComposerFile());
+
+        return $composerFile !== false && $composerFile === realpath($this->config['path']);
+    }
+
+    /**
+     * Turns the root Composer instance into the monorepo model, so that native commands
+     * (install, update, require, remove, show, why, audit...) operate on the monorepo lock.
+     */
+    public function adoptRootComposer(IOInterface $io): void
+    {
+        $uniComposer = $this->uniComposer($io);
+        $rootPackage = $this->composer->getPackage();
+
+        // local packages + root's own requires (root wins on the same name)
+        $requires = (new ArrayLoader())->parseLinks(
+            $rootPackage->getName(),
+            $rootPackage->getPrettyVersion(),
+            'requires',
+            $this->localRequires
+        );
+        foreach ($rootPackage->getRequires() as $name => $link) {
+            $requires[$name] = $link;
+        }
+        $rootPackage->setRequires($requires);
+
+        $this->composer->setRepositoryManager($uniComposer->getRepositoryManager());
+        $this->composer->setLocker($uniComposer->getLocker());
+        $dm = $this->composer->getDownloadManager();
+        $dm->setDownloader('path', new LocalPathDownloader($dm->getDownloader('path'), $io));
+    }
+
     public function uniComposer(IOInterface $io = null): Composer
     {
         if (isset($this->uniComposer)) {
@@ -305,6 +364,10 @@ class Provider
         if (isset($this->config['prefer-stable'])) {
             $uniConfig['prefer-stable'] = $this->config['prefer-stable'];
         }
+        // root require / require-dev / conflict apply to the whole monorepo
+        // (passed through the config so that stability flags like "@dev" are honoured)
+        $rootLinks = $this->rootLinks();
+        $uniConfig = $rootLinks + $uniConfig;
         $composer = (new Factory())->createComposer($io, $uniConfig, true, $unicornDir);
 
         // init repos
@@ -329,22 +392,14 @@ class Provider
 
         // init locker
         $lockFile = new JsonFile($unicornDir . '/composer.lock', null, $io);
+        // Lock content hash: local package references + root links.
+        // Root links are added only when present, so existing locks keep their hash.
+        $lockContent = ['extra' => ['options' => $references]] + $rootLinks;
         $locker = new Locker(
             $io,
             $lockFile,
             $composer->getInstallationManager(),
-            '{"extra": { "options": {'
-                . implode(
-                    ', ',
-                    array_map(
-                        function ($key, $value) {
-                            return '"' . $key . '": "' . $value . '"';
-                        },
-                        array_keys($references),
-                        array_values($references)
-                    )
-                )
-                . '}}}',
+            json_encode($lockContent, JSON_UNESCAPED_SLASHES),
             $composer->getLoop()->getProcessExecutor()
         );
         $composer->setLocker($locker);
@@ -359,9 +414,69 @@ class Provider
             'requires',
             $requires
         );
-        $uniPackage->setRequires($links);
+        // root requires win over the local package of the same name
+        $uniPackage->setRequires(array_merge($links, $uniPackage->getRequires()));
+        $this->localRequires = $requires;
 
         return $this->uniComposer = $composer;
+    }
+
+    /**
+     * Non-empty require / require-dev / conflict sections of the monorepo root composer.json.
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function rootLinks(): array
+    {
+        $links = [];
+        foreach (['require', 'require-dev', 'conflict'] as $key) {
+            if (!empty($this->config[$key]) && is_array($this->config[$key])) {
+                $links[$key] = $this->config[$key];
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * Packages that must be updated in the monorepo lock because of the root links:
+     * required but missing or not matching the locked version, or the locked version is in conflict.
+     *
+     * @return string[]
+     */
+    private function rootUpdateList(RepositoryInterface $lockedRepo): array
+    {
+        $parser = new VersionParser();
+        $rootLinks = $this->rootLinks();
+        $updateList = [];
+
+        $requires = array_merge($rootLinks['require'] ?? [], $rootLinks['require-dev'] ?? []);
+        foreach ($requires as $name => $constraint) {
+            if (!str_contains($name, '/')) {
+                continue;
+            }
+            $lockedPackage = $lockedRepo->findPackage($name, '*');
+            if (!$lockedPackage
+                || !$parser->parseConstraints($constraint)->matches(
+                    new Constraint('=', $lockedPackage->getVersion())
+                )
+            ) {
+                $updateList[] = $name;
+            }
+        }
+
+        foreach ($rootLinks['conflict'] ?? [] as $name => $constraint) {
+            $lockedPackage = $lockedRepo->findPackage($name, '*');
+            if ($lockedPackage
+                && $parser->parseConstraints($constraint)->matches(
+                    new Constraint('=', $lockedPackage->getVersion())
+                )
+            ) {
+                $updateList[] = $name;
+            }
+        }
+
+        return $updateList;
     }
 
     public function localRepo(): CompositeRepository

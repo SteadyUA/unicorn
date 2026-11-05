@@ -32,6 +32,19 @@ class Plugin implements PluginInterface, Capable, CommandProvider
         }
 
         $task = $GLOBALS['argv'][1] ?? 'help';
+
+        // PROTOTYPE: native composer commands in the monorepo root run against the monorepo model
+        if (self::$provider->isMonorepoRoot() && !str_starts_with($task, 'uni:')) {
+            try {
+                self::$provider->adoptRootComposer($io);
+            } catch (\Throwable $e) {
+                $io->writeError(" \xf0\x9f\xa6\x84 <error> Initialization error </error>");
+                $io->writeError('<error>' . $e->getMessage() . '</error>');
+                exit(1);
+            }
+            return;
+        }
+
         if (in_array(
             $task,
             ['help', 'run', 'run-script', 'exec', 'config', 'about', 'uni:version', 'uni:update', 'uni:doctor']
