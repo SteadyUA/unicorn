@@ -4,14 +4,14 @@ Thank you for your interest in contributing to the `steady-ua/unicorn` Composer 
 
 ## Development Setup
 
-This repository uses a Git Submodule for its testing fixture (`tests/Fixtures/demo`). This demo project is a completely separate repository (`steady-ua/unicorn-demo`) that we use to run integration tests against a realistic monorepo structure.
+This repository uses a Git Submodule for its testing fixture (`tests/Fixtures/demo`). This demo project is a completely separate repository ([`SteadyUA/unicorn-demo`](https://github.com/SteadyUA/unicorn-demo)) that we use to run integration tests against a realistic monorepo structure.
 
 ### Cloning the Repository
 
 To ensure you have all the necessary files, including the test fixtures, you must clone the repository recursively:
 
 ```bash
-git clone --recursive https://github.com/steady-ua/unicorn.git
+git clone --recursive https://github.com/SteadyUA/unicorn.git
 ```
 
 If you have already cloned the repository without the `--recursive` flag, the `tests/Fixtures/demo` directory will be empty. You can initialize and fetch the submodule by running:
@@ -60,4 +60,17 @@ git pull origin main
 cd ../../../
 git add tests/Fixtures/demo
 git commit -m "Update demo submodule"
+```
+
+## Changelog and Releases
+
+All notable changes are tracked in [CHANGELOG.md](CHANGELOG.md) following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions are defined by git tags (`vX.Y.Z`, [Semantic Versioning](https://semver.org/)).
+
+- While working, add entries under the `## [Unreleased]` section, grouped by `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`.
+- To release, rename `[Unreleased]` to the new version with the date, add a fresh empty `[Unreleased]` section, update the compare links at the bottom, commit, and tag:
+
+```bash
+git commit -am "Release v2.2.0"
+git tag v2.2.0
+git push && git push --tags
 ```

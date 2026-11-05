@@ -1,0 +1,125 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Versions correspond to git tags (`vX.Y.Z`).
+
+## [Unreleased]
+
+## [2.1.0] - 2026-11-05
+
+### Changed
+- `uni:version` and `uni:update`: before reinstalling dependent packages, their `vendor` directory and `composer.lock` are now moved to a backup and fully restored on rollback (previously only `composer.lock` was copied and the packages were reinstalled during rollback).
+- `FileBackup` supports moving files and directories to the backup (`addMove()`) in addition to copying files.
+
+### Removed
+- Reinstalling packages on rollback in `InstallAction`; the backup restores the previous `vendor` state instead.
+
+### Fixed
+- `uni:split`: `remote-tag-prefix` set in the root `composer.json` (`extra.uni-split`) was ignored; only the per-package setting worked.
+- Documentation: broken links, incorrect `uni:why-not` usage example, and missing or outdated details for `uni:why`, `uni:namespace`, `uni:version`, `uni:update`, `uni:install`, `uni:build`, `uni:doctor`, `uni:show` and `uni:split`.
+
+## [2.0.1] - 2026-09-11
+
+### Fixed
+- `uni:doctor`: plugin version is now read from the global Composer `installed.php` instead of `InstalledVersions`.
+- `uni:doctor`: package directories are scanned recursively, so nested path patterns (e.g. `./apps/*/packages/*`) are validated correctly; `vendor`, `node_modules` and hidden directories are skipped.
+- `uni:doctor`: an empty or invalid `repositories` section is reported as a config error.
+- `uni:doctor`: the monorepo is reported as not initialized when either `composer.lock` or `vendor` is missing (previously only when both were missing).
+- Internal `local/unicorn` metapackage now has an explicit version, fixing calls from directories without `composer.json`.
+- Local repository is no longer cached between calls, so it reflects the current state of packages.
+
+## [2.0.0] - 2026-07-07
+
+### Added
+- `uni:split` command: splits local packages into separate read-only repositories using `splitsh-lite` (downloaded automatically). Configured via `extra.uni-split` (`remote-pattern`, `remote-branch`, `remote-tag-prefix`) globally or per package; `"uni-split": false` disables splitting for a package.
+- `uni:doctor` command: diagnoses the monorepo setup (plugin version, root config, package directories against path patterns, initialization state, orphaned dependencies). Available even when the plugin fails to initialize.
+- Command aliases: `uni:i` for `uni:install`, `uni:info` for `uni:show`.
+- `uni:server`: port can be set via the `UNI_SERVER_PORT` environment variable (default `8067`); a process already listening on the port is stopped before start.
+- Support for `minimum-stability` and `prefer-stable` from the root config; `uni:build` passes the stability to `composer create-project`.
+- Plugin initialization errors are caught and printed instead of breaking Composer.
+- Integration test suite (PHPUnit) with a demo monorepo as a git submodule (`tests/Fixtures/demo`).
+- Documentation in `docs/`: getting started, workflow, commands, monorepo split.
+
+### Changed
+- **BREAKING:** the monorepo root is now configured by a `composer.json` with `"type": "monorepo"` instead of `unicorn.json`.
+- **BREAKING:** the shared vendor directory is renamed from `uni_vendor` to `vendor`, and the lock file from `unicorn.lock` to `composer.lock`.
+- `uni:build`: shell arguments are escaped; unknown package error message clarified.
+- Web UI can be run from the plugin source checkout (falls back to the local `vendor/autoload.php`).
+- Commands declare return types compatible with newer Symfony Console versions.
+
+## [1.9.0] - 2025-10-10
+
+### Changed
+- `uni:version` reinstalls dependent packages sequentially with a progress bar instead of in parallel.
+- Script and install errors now print combined stdout/stderr output.
+
+## [1.8.0] - 2025-02-17
+
+### Fixed
+- Packages required only in `require-dev` of local packages are now updated when the locked version no longer matches the constraint.
+
+### Changed
+- Web UI: long lists of dependents and requirements on the package page are scrollable.
+
+## [1.7.0] - 2024-11-15
+
+### Changed
+- `require-dev` dependencies are merged into requirements only for local (path) packages, not for third-party ones.
+
+## [1.6.1] - 2024-10-21
+
+### Fixed
+- Freshness detection now also compares installed package versions with the lock file, so changed versions trigger an update.
+- Error when the lock file does not exist yet.
+
+## [1.6.0] - 2023-12-27
+
+### Added
+- `uni:build` options: `--force` / `-f` (remove the target directory if it exists), `--env` / `-e` (set environment variables, repeatable) and `--env-file` (load variables from a file).
+
+## [1.5.3] - 2023-12-22
+
+### Changed
+- Minimum PHP version raised from 7.4 to 8.0.
+
+### Fixed
+- Packages are updated when the vendor directory is missing but the lock file exists.
+
+## [1.5.2] - 2023-11-22
+
+### Fixed
+- New packages that are in the lock file but not installed (e.g. after pulling changes) are now detected and installed.
+- Installed versions are read from `installed.php` instead of `installed.json`.
+
+### Added
+- Freshness state is printed in very verbose mode (`-vv`).
+
+## [1.5.1] - 2023-11-17
+
+### Fixed
+- Redundant update on install: non-path packages are no longer treated as removed local packages.
+
+## [1.5.0] - 2023-10-27
+
+First tagged release.
+
+### Added
+- Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
+- Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
+
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/SteadyUA/unicorn/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/SteadyUA/unicorn/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/SteadyUA/unicorn/compare/v1.9.0...v2.0.0
+[1.9.0]: https://github.com/SteadyUA/unicorn/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/SteadyUA/unicorn/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/SteadyUA/unicorn/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/SteadyUA/unicorn/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/SteadyUA/unicorn/compare/v1.5.3...v1.6.0
+[1.5.3]: https://github.com/SteadyUA/unicorn/compare/v1.5.2...v1.5.3
+[1.5.2]: https://github.com/SteadyUA/unicorn/compare/v1.5.1...v1.5.2
+[1.5.1]: https://github.com/SteadyUA/unicorn/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/SteadyUA/unicorn/releases/tag/v1.5.0

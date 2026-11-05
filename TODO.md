@@ -10,7 +10,7 @@
 
 ## Git Split
 - [x] Implement a feature to split monorepo packages into their own read-only remote repositories.
-- [x] Could be implemented as a standalone command (e.g., `composer uni:split`) or via documentation/integration with existing splitters like `splitsh/lite` or GitHub Actions. (Resolved via documentation)
+- [x] Implemented as the `composer uni:split` command (uses `splitsh-lite`). See [docs/04-monorepo-split.md](docs/04-monorepo-split.md).
 
 ## Cross-Platform Compatibility
 - Implement and test full support for Windows operating systems (currently symlinks and path resolution might be Unix-specific).

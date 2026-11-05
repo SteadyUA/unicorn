@@ -109,9 +109,9 @@ class SplitCommand extends BaseCommand
             $version = $package->getPrettyVersion();
             if ($version && !str_starts_with($version, 'dev-') && $version !== 'dev-main' && $version !== 'No version set (parsed as 1.0.0)') {
                 $tag = str_starts_with($version, 'v') ? $version : 'v' . $version;
-                if (isset($localSplitConfig['remote-tag-prefix']) || isset($globalSplitConfig['remote-tag-prefix'])) {
-                    $prefix = $localSplitConfig['remote-tag-prefix'] ?? $globalSplitConfig['remote-tag-prefix'];
-                    $tag = $prefix . ltrim($version, 'v');
+                $tagPrefix = $localSplitConfig['remote-tag-prefix'] ?? $splitConfig['remote-tag-prefix'] ?? null;
+                if ($tagPrefix !== null) {
+                    $tag = $tagPrefix . ltrim($version, 'v');
                 }
                 $io->write("  <comment>Pushing tag $tag...</comment>");
                 $tagCmd = sprintf(

@@ -7,7 +7,7 @@ Unicorn provides a native `uni:split` command to automate this process completel
 ## How it works
 
 The `composer uni:split` command uses the blazing-fast `splitsh-lite` utility under the hood. When executed, it will:
-1. Automatically download the correct `splitsh-lite` binary to Composer's global cache directory.
+1. Automatically download the correct `splitsh-lite` binary to Composer's global cache directory (Linux and macOS, x86_64 and arm64).
 2. Discover all local packages in your monorepo.
 3. Extract the commit history for each package.
 4. Push the history directly to the target remote repositories via `git push`.
@@ -32,7 +32,7 @@ If you want all packages to be split by default, add the `uni-split` configurati
 ```
 
 - **`remote-pattern`**: A URL template. The `{name}` placeholder will be automatically replaced with the short name of the package (e.g., if the package is `acme/logger`, it uses `logger`).
-- **`remote-branch`**: The target branch (defaults to `main`).
+- **`remote-branch`**: The target branch (defaults to the `UNI_SPLIT_BRANCH` environment variable, or `main`).
 - **`remote-tag-prefix`**: The prefix for git tags (defaults to `v`). Set to `""` (empty string) to push tags without the `v` prefix.
 
 With this setup, any new package you add to `packages/` will be automatically split without any extra configuration!

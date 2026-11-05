@@ -12,7 +12,7 @@ All Unicorn commands are prefixed with `uni:` and can be executed via the standa
 Initializes or restores the monorepo dependencies.
 - If called without parameters and the global `vendor` directory does not exist, it installs all dependencies for the entire monorepo.
 - If the global `vendor` directory exists, it verifies the consistency of package requirements against `composer.lock`.
-- If a list of local packages is provided, it behaves like running `composer install` inside each of those packages.
+- If a list of local packages is provided, it behaves like running `composer install` inside each of those packages. Use `self` to refer to the package in the current directory.
 
 > **Important**: You should run this command every time you pull code changes during development (e.g., after `git pull`) to ensure that all local dependencies are properly symlinked and the dependencies tree is updated.
 
@@ -25,7 +25,10 @@ composer uni:install
 
 ### `composer uni:update <packages>...`
 Updates the specified packages across all dependents in the monorepo.
-- Supports changing constraints on the fly: e.g., `composer uni:update "foo/bar:^1.0"` or `composer uni:update foo/bar=^1.0`.
+- Supports changing constraints on the fly: e.g., `composer uni:update "foo/bar:^1.0"`, `composer uni:update foo/bar=^1.0` or `composer uni:update "foo/bar ^1.0"`.
+- If no constraint is given, the constraint is set to the minor version of the currently locked package (e.g., locked `1.4.2` becomes `^1.4`).
+- Use `self` to refer to the package in the current directory.
+- Fails if no package in the monorepo depends on the given package.
 - Edits `composer.json` files safely (reverts them if the update fails).
 - Executes scripts defined in `post-update-scripts` (in the root `composer.json`) after a successful update. See [Additional Configuration Options](01-getting-started.md#additional-configuration-options) for an example.
 
@@ -63,8 +66,8 @@ Prepares a package for production deployment.
 - Copies all required packages (both third-party and local) into the specified `<directory>` instead of symlinking them, and automatically performs a `composer install`.
 - **Options:**
   - `-f, --force`: Removes the target directory if it already exists before building.
-  - `--env-file`: Path to a file containing environment variables to load during the build process.
-  - `--env`: Pass environment variables directly as key=value pairs (e.g., `--env=APP_ENV=prod`). Can be specified multiple times.
+  - `--env-file`: Path to a file (INI / `.env` format) containing environment variables to load during the build process.
+  - `-e, --env`: Pass environment variables directly as key=value pairs (e.g., `--env=APP_ENV=prod`). Can be specified multiple times.
 - You can pass additional install flags (like `--no-dev --optimize-autoloader`) via the `build-install-options` config in the root `composer.json` (see [Additional Configuration Options](./01-getting-started.md#additional-configuration-options) for an example).
 
 **Example:**
@@ -88,7 +91,9 @@ Diagnoses the state of the monorepo and detects configuration issues.
 - Validates the root `composer.json` configuration.
 - Checks all local package directories for valid `composer.json` files and proper placement.
 - Verifies if the monorepo is initialized properly.
-- Scans for orphaned dependencies (local packages that are not required by any other package).
+- Scans for orphaned dependencies (local packages that are not required by any other package; packages of type `project` are skipped).
+
+Unlike other commands, `uni:doctor` is available even when the plugin fails to initialize, so you can use it to diagnose an **Initialization error**.
 
 ---
 
@@ -124,6 +129,9 @@ The interactive diagram shows only *direct* dependencies by default. For deeper 
 
 ### `composer uni:version [ major | minor | patch ]`
 Bumps the version of the current package and automatically updates the requirement constraint in all packages that depend on it.
+- Must be run inside a local package directory.
+- The bump type defaults to `patch`.
+- Asks for confirmation before applying changes (use `-n` / `--no-interaction` to accept automatically).
 
 This command will:
 1. Bump the version inside the target package's `composer.json`.
@@ -137,20 +145,36 @@ This command will:
 
 > **Note**: The `uni:why`, `uni:why-not`, and `uni:show` commands are based on the built-in Composer commands (`why`, `why-not`, and `show`). Therefore, they fully support all standard options and flags of their parent commands.
 
-### `composer uni:why <package>`
+### `composer uni:why [options] [<package>]`
 Shows which packages in the monorepo cause the given package to be installed (upstream dependents).
+- If `<package>` is omitted, the package in the current directory is used.
+- `-r, --recursive`: Recursively resolve up to the root packages.
+- `-t, --tree`: Print the results as a nested tree.
 
 ---
 
-### `composer uni:why-not <package>`
+### `composer uni:why-not [options] <package> <version>`
 Shows which packages prevent the given package from being installed or updated to a specific version due to conflicts.
+- Supports the same `-r` and `-t` options as `uni:why`.
+
+**Example:**
+```bash
+composer uni:why-not guzzlehttp/guzzle ^7.0
+```
 
 ---
 
 ### `composer uni:show`
+*(Alias: `composer uni:info`)*
+
 Displays detailed information about the installed packages in the monorepo.
 
 ---
 
-### `composer uni:namespace`
-Suggests package namespaces based on a given pattern.
+### `composer uni:namespace <pattern>...`
+Finds packages by their PSR-4 namespace. Each pattern is a case-insensitive shell wildcard matched against the `autoload.psr-4` namespaces of all installed packages (local and third-party). Prints the matching namespace, package name and path (or source URL).
+
+**Example:**
+```bash
+composer uni:namespace 'MyOrg\Logger*'
+```

@@ -46,7 +46,7 @@ composer uni:update "guzzlehttp/guzzle ^7.0"
 
 > **Tip**: If it is not possible to update to the required version (e.g., due to dependency conflicts), you can analyze the blocking dependencies using the `uni:why-not` command:
 > ```bash
-> composer uni:why-not "guzzlehttp/guzzle ^7.0"
+> composer uni:why-not guzzlehttp/guzzle ^7.0
 > ```
 
 ## 3. Bumping Local Package Versions
