@@ -14,3 +14,4 @@
 
 ## Cross-Platform Compatibility
 - Implement and test full support for Windows operating systems (currently symlinks and path resolution might be Unix-specific).
+
