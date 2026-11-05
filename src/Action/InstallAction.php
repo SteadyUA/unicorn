@@ -35,6 +35,10 @@ class InstallAction extends AbstractAction
 
     public function exec(IOInterface $io): void
     {
+        if (empty($this->packages)) {
+            parent::exec($io);
+            return;
+        }
         $io->write('<info>installing packages:</info> ' . $this->names);
         $res = $this->utils->install($this->packages, '', $this->async);
         if ($res > 0) {

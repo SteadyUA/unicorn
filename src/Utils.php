@@ -106,6 +106,7 @@ class Utils
             $progress->clear();
         } else {
             $process->enableAsync();
+            $promises = [];
             foreach ($commands as $command) {
                 $promises[] = $process->executeAsync($command['cmd'], $command['dir'])->then(
                     function (Process $process) use (&$errors, $command) {

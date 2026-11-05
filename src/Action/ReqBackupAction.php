@@ -13,15 +13,20 @@ class ReqBackupAction extends AbstractAction
      * @param array $changes
      * @param PackageInterface[] $install packages whose vendor and composer.lock are moved to backup
      * @param string|null $monorepoLockFile monorepo composer.lock, copied to backup
+     * @param string[] $files other files copied to backup (e.g. the monorepo root composer.json)
      */
     public function __construct(
         array $changes,
         array $install,
-        ?string $monorepoLockFile = null
+        ?string $monorepoLockFile = null,
+        array $files = []
     ) {
         $this->backup = new FileBackup();
         if ($monorepoLockFile !== null) {
             $this->backup->addFile($monorepoLockFile);
+        }
+        foreach ($files as $file) {
+            $this->backup->addFile($file);
         }
         foreach ($changes as $change) {
             $this->backup->addFile($this->packageFile($change['pkg']));

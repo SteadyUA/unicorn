@@ -3,21 +3,29 @@
 namespace SteadyUa\Unicorn\Command;
 
 use Composer\Command\BaseCommand;
+use Composer\Json\JsonFile;
+use Composer\Package\PackageInterface;
+use Composer\Package\Version\VersionParser;
 use SteadyUa\Unicorn\Action\AbstractAction;
 use SteadyUa\Unicorn\Action\InstallAction;
 use SteadyUa\Unicorn\Action\ReqBackupAction;
 use SteadyUa\Unicorn\Action\ReqTryInstallAction;
 use SteadyUa\Unicorn\Action\ReqUpdateFilesAction;
+use SteadyUa\Unicorn\Action\RootUpdateFileAction;
 use SteadyUa\Unicorn\Action\RunScriptsAction;
 use SteadyUa\Unicorn\Provider;
 use SteadyUa\Unicorn\Utils;
 use SteadyUa\Unicorn\Version;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use UnexpectedValueException;
 
 class UpdateCommand extends BaseCommand
 {
+    private const ROOT_SECTIONS = ['require', 'require-dev', 'conflict'];
+
     private Provider $provider;
 
     public function __construct(Provider $provider)
@@ -39,6 +47,20 @@ class UpdateCommand extends BaseCommand
                         'Package name can also also include a version constraint,'
                         . ' e.g. foo/bar or foo/bar:1.0.0 or foo/bar=1.0.0 or "foo/bar 1.0.0".'
                     ),
+                    new InputOption(
+                        'root',
+                        null,
+                        InputOption::VALUE_NONE,
+                        'Also write the constraint to "require" of the monorepo root composer.json, without asking.'
+                    ),
+                    new InputOption(
+                        'conflict',
+                        null,
+                        InputOption::VALUE_NONE,
+                        'Write to "conflict" of the monorepo root composer.json instead: versions below'
+                        . ' the constraint are forbidden, e.g. ^7.4.23 -> <7.4.23. The package does not become'
+                        . ' a dependency.'
+                    ),
                 ]
             )
         ;
@@ -48,11 +70,23 @@ class UpdateCommand extends BaseCommand
     {
         $io = $this->getIO();
 
+        // null: not requested; '': keep an existing root section or "require"
+        $rootOption = null;
+        if ($input->getOption('conflict')) {
+            $rootOption = 'conflict';
+        } elseif ($input->getOption('root')) {
+            $rootOption = '';
+        }
+
         $requirements = $this->normalizeRequirements($input->getArgument('packages'));
 
         $composer = $this->provider->uniComposer($io);
         $lockedRepository = $composer->getLocker()->getLockedRepository();
+        $rootFile = $this->provider->unicornJsonFile();
+        $rootJson = (new JsonFile($rootFile))->read();
+
         $changes = [];
+        $rootChanges = [];
         $install = [];
         $localPackages = [];
         foreach ($requirements as $package) {
@@ -64,45 +98,83 @@ class UpdateCommand extends BaseCommand
                     return self::FAILURE;
                 }
             }
+
             $lockedPkg = $lockedRepository->findPackage($name, '*');
+            $depends = [];
             if (isset($lockedPkg)) {
                 if ($lockedPkg->getDistType() == 'path') {
                     $localPackages[] = $name;
                 }
-                $depends = $this->provider->getDepends($lockedPkg);
+                $depends = array_filter($this->provider->getDepends($lockedPkg));
             }
-            if (empty($depends)) {
-                $io->writeError('No dependencies found: ' . $name);
-                // TODO: show recommendations
-                return self::FAILURE;
-            }
+
             if (isset($package['version'])) {
                 $constraint = $package['version'];
+            } elseif (isset($lockedPkg)) {
+                $constraint = (new Version($lockedPkg->getVersion()))->minorConstraint();
             } else {
-                $version = new Version($lockedPkg->getVersion());
-                $constraint = $version->minorConstraint();
+                $io->writeError('<error>' . $name . ' is not installed, specify a version constraint.</error>');
+                return self::FAILURE;
+            }
+            try {
+                (new VersionParser())->parseConstraints($constraint);
+            } catch (UnexpectedValueException $e) {
+                $io->writeError('<error>' . $e->getMessage() . '</error>');
+                return self::FAILURE;
+            }
+
+            // monorepo root: an existing entry is always updated, a new one only on request
+            $rootSection = $this->findRootSection($rootJson, $name);
+            if (isset($rootOption)) {
+                $rootSection = $rootOption ?: $rootSection ?? 'require';
+            } elseif (!isset($rootSection) && empty($depends)) {
+                $rootSection = $this->askRootSection($name);
+                if (!isset($rootSection)) {
+                    $io->writeError('No dependencies found: ' . $name);
+                    return self::FAILURE;
+                }
+            }
+            if (isset($rootSection)) {
+                $rootConstraint = $constraint;
+                if ($rootSection == 'conflict') {
+                    $rootConstraint = $this->conflictConstraint($constraint);
+                    if (!isset($rootConstraint)) {
+                        $io->writeError(
+                            '<error>' . $name . ':' . $constraint . ' has no lower bound to turn into a conflict.</error>'
+                        );
+                        return self::FAILURE;
+                    }
+                }
+                $rootChanges[$name] = ['section' => $rootSection, 'constraint' => $rootConstraint];
+                // local packages using it (also transitively) get the new version on reinstall
+                if (isset($lockedPkg)) {
+                    $install += $this->localPackages($this->provider->getDepends($lockedPkg, true));
+                }
             }
 
             foreach ($depends as $depend) {
-                if (!$depend) {
-                    continue;
-                }
                 if (!isset($changes[$depend->getName()])) {
                     $changes[$depend->getName()] = [
                         'pkg' => $depend,
                         'req' => [],
                     ];
                     $install[$depend->getName()] = $depend;
-                    $install += $this->provider->getDepends($depend, true);
+                    $install += $this->localPackages($this->provider->getDepends($depend, true));
                 }
                 $changes[$depend->getName()]['req'][$name] = $constraint;
             }
         }
 
         $utils = new Utils($io, $output);
-        $backupCmd = new ReqBackupAction($changes, $install, $this->provider->getDir() . '/composer.lock');
+        $backupCmd = new ReqBackupAction(
+            $changes,
+            $install,
+            $this->provider->getDir() . '/composer.lock',
+            $rootChanges ? [$rootFile] : []
+        );
         $updateCmd = new ReqUpdateFilesAction($changes);
-        $tryInstallCmd = new ReqTryInstallAction($localPackages);
+        $rootUpdateCmd = new RootUpdateFileAction($rootFile, $rootChanges);
+        $tryInstallCmd = new ReqTryInstallAction($localPackages, $this->provider->getDir());
         $installCmd = new InstallAction($utils, $install);
 
         $scripts = $this->provider->getPostUpdateScripts();
@@ -113,10 +185,72 @@ class UpdateCommand extends BaseCommand
         $cmd = AbstractAction::emptyCmd();
         $cmd->setNext($backupCmd)
             ->setNext($updateCmd)
+            ->setNext($rootUpdateCmd)
             ->setNext($tryInstallCmd)
             ->setNext($installCmd)
         ;
         return AbstractAction::runCmd($cmd, $io) ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function findRootSection(array $rootJson, string $name): ?string
+    {
+        foreach (self::ROOT_SECTIONS as $section) {
+            foreach (array_keys($rootJson[$section] ?? []) as $linkName) {
+                if (strtolower($linkName) === strtolower($name)) {
+                    return $section;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function askRootSection(string $name): ?string
+    {
+        $io = $this->getIO();
+        if (!$io->isInteractive()) {
+            $io->writeError(
+                "<warning>$name is not required by any local package."
+                . ' Use --root or --conflict to add the constraint to the monorepo root composer.json.</warning>'
+            );
+            return null;
+        }
+
+        $choices = [
+            'require' => 'add to "require" of the monorepo root composer.json',
+            'conflict' => 'add as "conflict": forbid the versions below the constraint, not a dependency',
+            'no' => 'cancel',
+        ];
+        $answer = $io->select(
+            "<question>$name is not required by any local package. Add it to the monorepo root?</question>",
+            $choices,
+            'no'
+        );
+
+        return $answer === 'no' ? null : $answer;
+    }
+
+    /**
+     * "^7.4.23" -> "<7.4.23", ">7.4" -> "<=7.4": versions below the constraint.
+     */
+    private function conflictConstraint(string $constraint): ?string
+    {
+        $lowerBound = (new VersionParser())->parseConstraints($constraint)->getLowerBound();
+        if ($lowerBound->isZero()) {
+            return null;
+        }
+        $version = preg_replace('{(\.0)+(-dev)?$}', '', $lowerBound->getVersion()) ?: '0';
+
+        return ($lowerBound->isInclusive() ? '<' : '<=') . $version;
+    }
+
+    /**
+     * @param array<string, PackageInterface|null> $packages
+     * @return array<string, PackageInterface>
+     */
+    private function localPackages(array $packages): array
+    {
+        return array_filter($packages);
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

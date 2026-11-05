@@ -23,6 +23,10 @@ class RunScriptsAction extends AbstractAction
 
     public function exec(IOInterface $io): void
     {
+        if (empty($this->packages)) {
+            parent::exec($io);
+            return;
+        }
         $names = implode(' ', $this->scripts);
         $io->write('<info>runing scripts (post-update-scripts):</info> ' . $names);
         $res = $this->utils->runScripts($this->scripts, $this->packages);

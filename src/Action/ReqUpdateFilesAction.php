@@ -22,7 +22,9 @@ class ReqUpdateFilesAction extends AbstractAction
         foreach ($this->changes as $name => $change) {
             $names[] = $name;
         }
-        $io->write('<info>updating packages:</info> ' . implode(' ', $names));
+        if ($names) {
+            $io->write('<info>updating packages:</info> ' . implode(' ', $names));
+        }
 
         /** @var array{pkg: PackageInterface, req: array<string, string>} $change */
         foreach ($this->changes as $change) {
