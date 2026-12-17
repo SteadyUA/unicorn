@@ -74,8 +74,7 @@ abstract class AbstractAction
     protected function addInstallBackup(FileBackup $backup, array $packages): void
     {
         foreach ($packages as $package) {
-            $backup->addMove($this->packageVendorDir($package));
-            $backup->addMove($this->packageLockFile($package));
+            $backup->addMove($this->packageVendorDir($package), $this->packageLockFile($package));
         }
     }
 }

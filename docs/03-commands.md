@@ -13,6 +13,7 @@ Initializes or restores the monorepo dependencies.
 - If called without parameters and the global `vendor` directory does not exist, it installs all dependencies for the entire monorepo.
 - If the global `vendor` directory exists, it verifies the consistency of package requirements against `composer.lock`.
 - If a list of local packages is provided, it behaves like running `composer install` inside each of those packages. Use `self` to refer to the package in the current directory.
+- The `vendor` directory and `composer.lock` of a package are backed up before it is reinstalled. If the installation fails or times out, they are restored, so the package keeps working with the previous dependencies. The command still returns an error.
 
 > **Important**: You should run this command every time you pull code changes during development (e.g., after `git pull`) to ensure that all local dependencies are properly symlinked and the dependencies tree is updated.
 
@@ -31,7 +32,7 @@ Updates the specified packages across all dependents in the monorepo.
 - If the package is already listed in the `require`, `require-dev` or `conflict` section of the root `composer.json` (see [Monorepo-wide Constraints](01-getting-started.md#monorepo-wide-constraints)), the constraint is updated there as well.
 - If no local package requires the given package (e.g., it is a transitive dependency), the command asks whether to add the constraint to the root `require` or `conflict` section. In non-interactive mode (`-n`) it fails unless `--root` or `--conflict` is given.
 - After the `composer.json` files are changed, the monorepo lock is updated and the affected packages, including the ones that use the package transitively, are reinstalled.
-- Edits files safely: the changed `composer.json` files and the monorepo `composer.lock` are restored if the update fails.
+- Edits files safely: the changed `composer.json` files, the monorepo `composer.lock`, and the `vendor` and `composer.lock` of the reinstalled packages are restored if the update fails.
 - Executes scripts defined in `post-update-scripts` (in the root `composer.json`) after a successful update. See [Additional Configuration Options](01-getting-started.md#additional-configuration-options) for an example.
 
 **Options:**

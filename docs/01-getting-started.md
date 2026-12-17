@@ -102,7 +102,11 @@ To install only the shared root `vendor/` (without the package-level `vendor/` f
 vendor/
 composer.lock
 !/composer.lock
+vendor*.bak/
+composer.lock*.bak
 ```
+
+The `*.bak` entries are temporary backups made by `uni:install`, `uni:update` and `uni:version`. They can only be left behind by an interrupted command.
 
 ## Troubleshooting
 

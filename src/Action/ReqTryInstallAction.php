@@ -8,13 +8,13 @@ use RuntimeException;
 class ReqTryInstallAction extends AbstractAction
 {
     private array $packageName;
-    private ?string $monorepoDir;
+    private string $monorepoDir;
 
     /**
      * @param string[] $packageName local packages to install
-     * @param string|null $monorepoDir without local packages, only the monorepo itself is installed there
+     * @param string $monorepoDir without local packages, only the monorepo itself is installed there
      */
-    public function __construct(array $packageName, ?string $monorepoDir = null)
+    public function __construct(array $packageName, string $monorepoDir)
     {
         $this->packageName = $packageName;
         $this->monorepoDir = $monorepoDir;
@@ -22,9 +22,9 @@ class ReqTryInstallAction extends AbstractAction
 
     public function exec(IOInterface $io): void
     {
-        if (empty($this->packageName) && isset($this->monorepoDir)) {
+        if (empty($this->packageName)) {
             // refreshes the monorepo lock without reinstalling every local package
-            $this->run($io, 'composer install', 'composer install -n -d ' . escapeshellarg($this->monorepoDir));
+            $this->run($io, 'composer install', $this->monorepoInstallCommand());
         } else {
             $this->run($io, 'composer uni:install', 'composer uni:install -v ' . implode(' ', $this->packageName));
         }
@@ -34,13 +34,16 @@ class ReqTryInstallAction extends AbstractAction
 
     public function undo(IOInterface $io): void
     {
-        if (empty($this->packageName) && isset($this->monorepoDir)) {
-            $this->run($io, 'undo composer install', 'composer install -n -d ' . escapeshellarg($this->monorepoDir));
-        } else {
-            $this->run($io, 'undo composer uni:install', 'composer uni:install');
-        }
+        // Brings the monorepo vendor in line with the restored lock.
+        // Local packages are not reinstalled, their vendor is restored from the backup.
+        $this->run($io, 'undo composer install', $this->monorepoInstallCommand());
 
         parent::undo($io);
+    }
+
+    private function monorepoInstallCommand(): string
+    {
+        return 'composer install -n -d ' . escapeshellarg($this->monorepoDir);
     }
 
     private function run(IOInterface $io, string $title, string $command): void

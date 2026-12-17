@@ -8,6 +8,15 @@ Versions correspond to git tags (`vX.Y.Z`).
 
 ## [Unreleased]
 
+### Changed
+- `uni:build` returns the exit code of the failed command. It always returned 0 before, so a CI job with a broken build, which used to pass, now fails.
+
+### Fixed
+- `uni:install` deleted `vendor` and `composer.lock` of a package before resolving its dependencies, so a failed installation (e.g. a version blocked by a security advisory) left the package without `vendor`. They are now restored if the installation fails or times out.
+- `uni:update`: the rollback ran `uni:install` for the whole monorepo, which could leave packages without `vendor`. Now only the shared `vendor` is synced with the restored lock, and the `vendor` of packages is restored from the backup.
+- A timeout of one package installation aborted the whole command; it is now reported as a failure of that package.
+- A backup left by an interrupted command was deleted on the next run even if it was the only copy; it is now restored.
+
 ## [2.2.0] - 2026-11-05
 
 ### Added

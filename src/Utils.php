@@ -5,13 +5,16 @@ namespace SteadyUa\Unicorn;
 use Composer\IO\IOInterface;
 use Composer\Package\CompletePackageInterface;
 use Composer\Package\PackageInterface;
+use Composer\Util\Platform;
 use Composer\Util\ProcessExecutor;
+use RuntimeException;
+use SteadyUa\Unicorn\Action\FileBackup;
 use Symfony\Component\Console\Helper\ProgressBar;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
-
-use function React\Promise\all;
+use Throwable;
 
 class Utils
 {
@@ -84,61 +87,162 @@ class Utils
         return !empty($errors) ? 1 : 0;
     }
 
-    /** @param array{cmd:string,dir:string}[] $commands */
-    private function exec(array $commands, bool $async = true): array
-    {
+    /**
+     * @param array{cmd:string,dir:string}[] $commands
+     * @param callable(array): void|null $before called right before the command starts
+     * @param callable(array, bool): void|null $after called with the result when the command is finished
+     */
+    private function exec(
+        array $commands,
+        bool $async = true,
+        ?callable $before = null,
+        ?callable $after = null
+    ): array {
         $process = new ProcessExecutor($this->io);
         $errors = [];
-        if ($async == false) {
-            $progress = $this->io->getProgressBar();
-            $progress->start(count($commands));
-            $i = 1;
-            foreach ($commands as $command) {
-                $output = '';
-                $res = $process->execute($command['cmd'], $output, $command['dir']);
-                if ($res > 0) {
-                    $errors[] = $command + [
-                        'out' => $output,
-                    ];
-                }
-                $progress->setProgress($i ++);
+        $start = function (array $command) use ($before): ?string {
+            try {
+                $before && $before($command);
+            } catch (Throwable $e) {
+                return $e->getMessage();
             }
-            $progress->clear();
+            return null;
+        };
+        // $error is null on success
+        $finish = function (array $command, ?string $error) use ($after, &$errors): void {
+            try {
+                $after && $after($command, $error === null);
+            } catch (Throwable $e) {
+                $error = trim($error . "\n" . $e->getMessage());
+            }
+            if ($error !== null) {
+                $errors[] = $command + ['out' => $error];
+            }
+        };
+
+        $progress = $this->io->getProgressBar();
+        $progress->start(count($commands));
+        if ($async) {
+            $this->execAsync($commands, $process, $start, $finish, $progress);
         } else {
-            $process->enableAsync();
-            $promises = [];
             foreach ($commands as $command) {
-                $promises[] = $process->executeAsync($command['cmd'], $command['dir'])->then(
-                    function (Process $process) use (&$errors, $command) {
-                        if ($process->getExitCode() > 0) {
-                            $errors[] = $command + [
-                                'out' => $process->getOutput() . $process->getErrorOutput(),
-                            ];
-                        }
+                $error = $start($command);
+                if ($error === null) {
+                    $output = '';
+                    try {
+                        $res = $process->execute($command['cmd'], $output, $command['dir']);
+                        $error = $res === 0 ? null : $output . $process->getErrorOutput();
+                    } catch (ProcessTimedOutException $e) {
+                        $error = $output . $e->getMessage();
                     }
-                );
+                }
+                $finish($command, $error);
+                $progress->advance();
             }
-            $this->executeCommands($promises, $process);
         }
+        $progress->clear();
 
         return $errors;
     }
 
+    /**
+     * Commands are queued here and not in the executor, so that $start is called
+     * right before the command is really started.
+     */
+    private function execAsync(
+        array $commands,
+        ProcessExecutor $process,
+        callable $start,
+        callable $finish,
+        ProgressBar $progress
+    ): void {
+        $process->enableAsync();
+        $maxJobs = (int) (Platform::getEnv('COMPOSER_MAX_PARALLEL_PROCESSES') ?: 10);
+        $maxJobs = max(1, min(50, $maxJobs));
+        $active = 0;
+        $done = [];
+        $timeouts = [];
+
+        while ($commands || $active > 0) {
+            while ($commands && $active < $maxJobs) {
+                $command = array_shift($commands);
+                $error = $start($command);
+                if ($error !== null) {
+                    $finish($command, $error);
+                    $progress->advance();
+                    continue;
+                }
+                $active++;
+                $process->executeAsync($command['cmd'], $command['dir'])->then(
+                    function (Process $job) use (&$done, &$timeouts, $command): void {
+                        $error = $job->isSuccessful()
+                            ? null
+                            : $job->getOutput() . $job->getErrorOutput() . ($timeouts[spl_object_id($job)] ?? '');
+                        $done[] = [$command, $error];
+                    },
+                    function (Throwable $e) use (&$done, $command): void {
+                        $done[] = [$command, $e->getMessage()];
+                    }
+                );
+            }
+
+            try {
+                $process->countActiveJobs(); // tick
+            } catch (ProcessTimedOutException $e) {
+                // the process is already stopped, the next tick reports it as failed
+                $timeouts[spl_object_id($e->getProcess())] = $e->getMessage();
+            }
+
+            foreach ($done as [$command, $error]) {
+                $active--;
+                $finish($command, $error);
+                $progress->advance();
+            }
+            $done = [];
+            usleep(1000);
+        }
+    }
+
+    /**
+     * Reinstalls packages from scratch. The vendor and composer.lock of a package
+     * that failed to install are restored.
+     *
+     * @param PackageInterface[] $packages
+     */
     public function install(array $packages, string $options = '', bool $async = true): int
     {
         $commands = [];
-        /** @var PackageInterface $package */
         foreach ($packages as $package) {
-            $pkgDir = realpath($package->getDistUrl());
-            $cmd = 'rm -rf vendor composer.lock';
-            $cmd .= ' && composer install -n ' . $options;
             $commands[] = [
                 'pkg' => $package,
-                'cmd' => $cmd,
-                'dir' => $pkgDir,
+                // exec: a timeout must stop composer itself, not only the shell
+                'cmd' => trim('exec composer install -n ' . $options),
+                'dir' => (string) realpath($package->getDistUrl()),
             ];
         }
-        $errors = $this->exec($commands, $async);
+
+        /** @var array<string, FileBackup> $backups */
+        $backups = [];
+        $errors = $this->exec(
+            $commands,
+            $async,
+            function (array $command) use (&$backups): void {
+                $dir = $command['dir'];
+                if ($dir === '') {
+                    throw new RuntimeException('Directory not found: ' . $command['pkg']->getDistUrl());
+                }
+                // uni:update and uni:version keep their own backup of the same paths
+                $backups[$dir] = new FileBackup('.install.bak');
+                $backups[$dir]->addMove($dir . '/vendor', $dir . '/composer.lock');
+                $backups[$dir]->backup();
+            },
+            function (array $command, bool $isSuccessful) use (&$backups): void {
+                $backup = $backups[$command['dir']] ?? null;
+                if ($backup) {
+                    $isSuccessful ? $backup->clean() : $backup->restore();
+                }
+            }
+        );
 
         foreach ($errors as $error) {
             $this->io->write('<error> ' . $error['pkg']->getName() . ' </error>');
@@ -177,37 +281,5 @@ class Utils
         $style->setCellRowContentFormat('%s  ');
 
         return $table;
-    }
-
-    private function executeCommands(array $promises, ProcessExecutor $process)
-    {
-        $uncaught = null;
-        /** @var ProgressBar $progress */
-        $progress = $this->io->getProgressBar();
-        all($promises)->then(
-            function (): void {
-            },
-            function ($e) use (&$uncaught): void {
-                $uncaught = $e;
-            }
-        );
-
-        $totalJobs = $process->countActiveJobs();
-        $activeJobs = $totalJobs;
-        $progress->start($totalJobs);
-
-        $lastUpdate = 0;
-        while ($activeJobs > 0) {
-            if (microtime(true) - $lastUpdate > 0.1) {
-                $lastUpdate = microtime(true);
-                $progress->setProgress($progress->getMaxSteps() - $activeJobs);
-            }
-            $activeJobs = $process->countActiveJobs();
-        }
-        $progress->clear();
-
-        if (isset($uncaught)) {
-            throw $uncaught;
-        }
     }
 }

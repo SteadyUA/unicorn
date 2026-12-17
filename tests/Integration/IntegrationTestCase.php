@@ -64,4 +64,14 @@ abstract class IntegrationTestCase extends TestCase
         }
         rmdir($dir);
     }
+
+    /** Composer fails in the package itself, the monorepo is installed successfully */
+    protected function breakPackageInstall(string $packageDir): void
+    {
+        $file = $this->fixtureDir . '/' . $packageDir . '/composer.json';
+        $json = json_decode(file_get_contents($file), true);
+        $json['scripts']['post-install-cmd'] = 'exit 3';
+        $json['scripts']['post-update-cmd'] = 'exit 3';
+        file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+    }
 }

@@ -152,4 +152,29 @@ class UpdateCommandTest extends IntegrationTestCase
 
         return null;
     }
+
+    public function testRollbackKeepsVendorOfPackages(): void
+    {
+        $this->assertSuccessful($this->runComposerCommand(['uni:install']));
+        $packages = ['apps/web', 'apps/worker', 'packages/database', 'packages/logger', 'packages/utils'];
+        foreach ($packages as $package) {
+            file_put_contents($this->fixtureDir . '/' . $package . '/vendor/marker', 'old');
+        }
+        // the package cannot be reinstalled at all, neither by the update nor by the rollback
+        $this->breakPackageInstall('packages/logger');
+        $this->assertSuccessful($this->runComposerCommand(['install']));
+
+        // a local package is installed with uni:install first
+        $process = $this->runComposerCommand(['uni:update', 'demo/logger:^1.0.0']);
+
+        $output = $process->getOutput() . $process->getErrorOutput();
+        $this->assertFalse($process->isSuccessful(), $output);
+        $this->assertStringContainsString('undo changes', $output);
+        $this->assertStringNotContainsString('stopped', $output);
+        foreach ($packages as $package) {
+            $dir = $this->fixtureDir . '/' . $package;
+            $this->assertFileExists($dir . '/vendor/marker', $package . "\n" . $output);
+            $this->assertSame([], glob($dir . '/*.bak'), $package);
+        }
+    }
 }

@@ -89,6 +89,7 @@ class UpdateCommand extends BaseCommand
         $rootChanges = [];
         $install = [];
         $localPackages = [];
+        $localRepo = $this->provider->localRepo();
         foreach ($requirements as $package) {
             $name = $package['name'];
             if ($name == 'self') {
@@ -103,7 +104,7 @@ class UpdateCommand extends BaseCommand
             $depends = [];
             if (isset($lockedPkg)) {
                 if ($lockedPkg->getDistType() == 'path') {
-                    $localPackages[] = $name;
+                    $localPackages[$name] = $localRepo->findPackage($name, '*');
                 }
                 $depends = array_filter($this->provider->getDepends($lockedPkg));
             }
@@ -168,13 +169,13 @@ class UpdateCommand extends BaseCommand
         $utils = new Utils($io, $output);
         $backupCmd = new ReqBackupAction(
             $changes,
-            $install,
+            $install + $this->localPackages($localPackages),
             $this->provider->getDir() . '/composer.lock',
             $rootChanges ? [$rootFile] : []
         );
         $updateCmd = new ReqUpdateFilesAction($changes);
         $rootUpdateCmd = new RootUpdateFileAction($rootFile, $rootChanges);
-        $tryInstallCmd = new ReqTryInstallAction($localPackages, $this->provider->getDir());
+        $tryInstallCmd = new ReqTryInstallAction(array_keys($localPackages), $this->provider->getDir());
         $installCmd = new InstallAction($utils, $install);
 
         $scripts = $this->provider->getPostUpdateScripts();

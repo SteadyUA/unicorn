@@ -36,4 +36,14 @@ class BuildCommandTest extends IntegrationTestCase
         // Cleanup
         $this->removeDirectory($this->fixtureDir . '/build');
     }
+
+    public function testFailedBuildReturnsError(): void
+    {
+        $this->breakPackageInstall('apps/web');
+
+        $process = $this->runComposerCommand(['uni:build', 'demo/web', 'build/web']);
+
+        $this->assertFalse($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
+        $this->removeDirectory($this->fixtureDir . '/build');
+    }
 }

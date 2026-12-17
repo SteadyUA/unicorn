@@ -95,8 +95,8 @@ class DoctorCommand extends BaseCommand
                 }
 
                 $name = $item->getFilename();
-                // Ignore vendor, node_modules, and hidden directories
-                if ($name === 'vendor' || $name === 'node_modules' || str_starts_with($name, '.')) {
+                // Ignore vendor (and its backups), node_modules, and hidden directories
+                if ($name === 'vendor' || preg_match('/^vendor\..*bak$/', $name) || $name === 'node_modules' || str_starts_with($name, '.')) {
                     continue;
                 }
 

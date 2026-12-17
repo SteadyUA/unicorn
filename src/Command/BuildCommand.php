@@ -99,9 +99,10 @@ class BuildCommand extends BaseCommand
         Platform::putEnv('UNI_BUILD', '1');
         Platform::putEnv('UNI_PATH', $this->provider->unicornJsonFile());
 
-        return passthru(implode(' && ', $cmdList)) === false
-            ? self::FAILURE
-            : self::SUCCESS;
+        $exitCode = self::FAILURE;
+        passthru(implode(' && ', $cmdList), $exitCode);
+
+        return $exitCode;
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

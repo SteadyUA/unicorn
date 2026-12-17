@@ -90,7 +90,7 @@ class LocalPathDownloader implements DownloaderInterface
         $realUrl = $this->filesystem->normalizePath($realUrl);
         $iterator = new ArchivableFilesFinder(
             $realUrl,
-            ['vendor', 'composer.lock']
+            ['vendor', 'composer.lock', '/vendor*.bak', '/composer.lock*.bak']
         );
         $symfonyFilesystem->mirror($realUrl, $path, $iterator);
 
