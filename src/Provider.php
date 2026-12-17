@@ -15,6 +15,7 @@ use Composer\Package\Loader\ArrayLoader;
 use Composer\Package\Locker;
 use Composer\Package\PackageInterface;
 use Composer\Package\Version\VersionParser;
+use Composer\Policy\PolicyConfig;
 use Composer\Repository\CompositeRepository;
 use Composer\Repository\InstalledRepository;
 use Composer\Repository\RepositoryInterface;
@@ -144,6 +145,10 @@ class Provider
             return;
         }
 
+        if (!$isRoot) {
+            $this->applyRootPolicy();
+        }
+
         if (!isset($_SERVER['backup_composer']) && file_exists('composer.json')) {
             $_SERVER['backup_composer'] = file_get_contents('composer.json');
         }
@@ -206,6 +211,13 @@ class Provider
                 ->setDumpAutoloader()
                 ->setPlatformRequirementFilter(PlatformRequirementFilterFactory::ignoreNothing())
             ;
+
+            // Composer commands do it themselves, but here the installer is used directly
+            if ($this->isBlockingDisabled() && method_exists(Installer::class, 'setPolicyConfig')) {
+                $install->setPolicyConfig(
+                    PolicyConfig::fromConfig($uniComposer->getConfig())->withBlockingDisabled()
+                );
+            }
 
             if (!$isLocked) {
                 $install->setUpdate(true);
@@ -427,8 +439,13 @@ class Provider
             'require' => [],
             'config' => [
                 'vendor-dir' => $unicornDir . '/vendor',
-            ],
+            ] + $this->rootPolicy(),
         ];
+        if ($this->isBlockingDisabled() && !method_exists(Installer::class, 'setPolicyConfig')) {
+            // Composer 2.9
+            $uniConfig['config']['audit']['block-insecure'] = false;
+            $uniConfig['config']['audit']['block-abandoned'] = false;
+        }
 
         if (isset($this->config['minimum-stability'])) {
             $uniConfig['minimum-stability'] = $this->config['minimum-stability'];
@@ -491,6 +508,51 @@ class Provider
         $this->localRequires = $requires;
 
         return $this->uniComposer = $composer;
+    }
+
+    /**
+     * Dependency policy sections of the monorepo root composer.json:
+     * "policy" (Composer 2.10+) and its predecessor "audit".
+     *
+     * @return array<string, mixed>
+     */
+    private function rootPolicy(): array
+    {
+        return array_intersect_key($this->config['config'] ?? [], ['policy' => true, 'audit' => true]);
+    }
+
+    /**
+     * Makes the current package use the dependency policy of the monorepo root.
+     */
+    public function applyRootPolicy(): void
+    {
+        $rootPolicy = $this->rootPolicy();
+        $config = $this->composer->getConfig();
+        if (isset($rootPolicy['audit'])) {
+            $config->merge(['config' => ['audit' => $rootPolicy['audit']]], $this->config['path']);
+        }
+        if (isset($rootPolicy['policy'])) {
+            // Config::merge() would combine it with the policy of the package. The root replaces it:
+            // only the global config (COMPOSER_HOME) stays underneath.
+            $effective = Factory::createConfig();
+            $effective->merge(['config' => ['policy' => $rootPolicy['policy']]], $this->config['path']);
+            $config->merge(['config' => ['policy' => false]]);
+            $config->merge(
+                ['config' => ['policy' => $effective->raw()['config']['policy']]],
+                $this->config['path']
+            );
+        }
+    }
+
+    private function isBlockingDisabled(): bool
+    {
+        foreach (['COMPOSER_NO_BLOCKING', 'COMPOSER_NO_SECURITY_BLOCKING'] as $name) {
+            if (filter_var(Platform::getEnv($name), FILTER_VALIDATE_BOOLEAN)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

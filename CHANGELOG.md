@@ -6,14 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions correspond to git tags (`vX.Y.Z`).
 
-## [Unreleased]
+## [2.3.0] - 2026-12-17
+
+### Added
+- The dependency policy (`config.policy`, or `config.audit` for older Composer versions) of the root `composer.json` applies to the whole monorepo: to the monorepo lock, to `uni:install` and other installs in local packages, and to `uni:build`. Exceptions for security advisories can now be kept in one place.
 
 ### Changed
+- `config.policy` of the root `composer.json`, if present, replaces the one of a local package.
 - `uni:build` returns the exit code of the failed command. It always returned 0 before, so a CI job with a broken build, which used to pass, now fails.
 
 ### Fixed
 - `uni:install` deleted `vendor` and `composer.lock` of a package before resolving its dependencies, so a failed installation (e.g. a version blocked by a security advisory) left the package without `vendor`. They are now restored if the installation fails or times out.
 - `uni:update`: the rollback ran `uni:install` for the whole monorepo, which could leave packages without `vendor`. Now only the shared `vendor` is synced with the restored lock, and the `vendor` of packages is restored from the backup.
+- `COMPOSER_NO_SECURITY_BLOCKING` and `COMPOSER_NO_BLOCKING` were ignored when the plugin refreshed the monorepo lock.
 - A timeout of one package installation aborted the whole command; it is now reported as a failure of that package.
 - A backup left by an interrupted command was deleted on the next run even if it was the only copy; it is now restored.
 
