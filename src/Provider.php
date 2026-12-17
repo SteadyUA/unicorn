@@ -325,6 +325,7 @@ class Provider
         $this->changeDir($cwd);
 
         if (!$isRoot) {
+            $this->trustMonorepoLock();
             $dm = $this->composer->getDownloadManager();
             $dm->setDownloader('path', new LocalPathDownloader($dm->getDownloader('path'), $io));
             $this->injectUniRepo();
@@ -541,6 +542,24 @@ class Provider
                 ['config' => ['policy' => $effective->raw()['config']['policy']]],
                 $this->config['path']
             );
+        }
+    }
+
+    /**
+     * Turns off blocking by advisories (and abandoned packages) for the current local package.
+     * Its versions are already selected by the monorepo lock, and Composer does not block
+     * an install from a lock either. New versions are checked when the monorepo lock is resolved.
+     * Other policies and the audit report are not affected.
+     */
+    public function trustMonorepoLock(): void
+    {
+        $config = $this->composer->getConfig();
+        $policy = $config->raw()['config']['policy'] ?? null;
+        if ($policy === null) {
+            // Composer 2.9, older versions ignore it
+            $config->merge(['config' => ['audit' => ['block-insecure' => false]]]);
+        } elseif ($policy !== false && ($policy['advisories'] ?? null) !== false) {
+            $config->merge(['config' => ['policy' => ['advisories' => ['block' => false]]]]);
         }
     }
 

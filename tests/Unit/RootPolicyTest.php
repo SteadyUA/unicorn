@@ -100,6 +100,45 @@ class RootPolicyTest extends TestCase
         }
     }
 
+    /** @dataProvider trustedPolicies */
+    public function testMonorepoLockIsTrusted(array $rootConfig, bool $malwareBlock): void
+    {
+        [$composer, $provider] = $this->create($rootConfig, []);
+
+        $provider->applyRootPolicy();
+        $provider->trustMonorepoLock();
+
+        $policy = PolicyConfig::fromConfig($composer->getConfig());
+        $this->assertFalse($policy->advisories->block);
+        $this->assertSame($malwareBlock, $policy->malware->block);
+    }
+
+    public static function trustedPolicies(): array
+    {
+        return [
+            'default' => [[], true],
+            'enabled' => [['policy' => true], true],
+            'disabled' => [['policy' => false], false],
+            'advisories enabled' => [['policy' => ['advisories' => true]], true],
+            'advisories disabled' => [['policy' => ['advisories' => false]], true],
+            'malware disabled' => [['policy' => ['malware' => false]], false],
+            'legacy audit' => [['audit' => ['block-insecure' => true]], true],
+        ];
+    }
+
+    public function testTrustedLockKeepsAuditSettingsAndMonorepoPolicy(): void
+    {
+        [$composer, $provider] = $this->create(['policy' => ['advisories' => ['ignore-id' => ['ROOT']]]], []);
+
+        $provider->applyRootPolicy();
+        $provider->trustMonorepoLock();
+
+        $advisories = PolicyConfig::fromConfig($composer->getConfig())->advisories;
+        $this->assertArrayHasKey('ROOT', $advisories->getIgnoreIdForOperation('audit'));
+        $uniConfig = $provider->uniComposer(new NullIO())->getConfig();
+        $this->assertTrue(PolicyConfig::fromConfig($uniConfig)->advisories->block);
+    }
+
     /** @return array{Composer, Provider} */
     private function create(array $rootConfig, array $packageConfig): array
     {

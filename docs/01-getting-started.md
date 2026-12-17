@@ -139,9 +139,14 @@ The easiest way to add or change such a constraint is `uni:update` with the `--c
 
 ## Security Advisories and Dependency Policy
 
-Composer 2.10+ refuses to resolve versions affected by security advisories. Packages of the monorepo are resolved against the monorepo lock, so when a new advisory is published for a locked version, `uni:install` and `uni:build` of the packages that use it fail until the version is updated (preferred) or an exception is added. `composer install` in the monorepo root still works, because it installs the locked versions.
+Composer 2.9+ refuses to resolve versions affected by security advisories. In the monorepo this check is made when the monorepo `composer.lock` is resolved:
 
-Keep the exceptions in the root `composer.json`. Its `config.policy` applies to the monorepo lock, to every local package and to `uni:build`:
+- A version that is already in the lock is installed even if an advisory is published for it later. This is how `composer install` works with any lock file, and it applies to `uni:install`, `uni:build` and `composer install` in a local package.
+- A new or updated dependency is blocked if the version is affected. The lock is not changed.
+
+> **Important**: `uni:install` and `uni:build` do not fail because of advisories for locked versions. To control them in CI, run `composer audit` in the monorepo root as a separate step.
+
+Update the affected package if possible. If an exception is needed, keep it in the root `composer.json`. Its `config.policy` (Composer 2.10+) applies to the monorepo lock, to every local package and to `uni:build`:
 
 ```json
 {
@@ -158,11 +163,11 @@ Keep the exceptions in the root `composer.json`. Its `config.policy` applies to 
 
 - The root `policy` replaces the `policy` of a local package. The global Composer configuration (`COMPOSER_HOME/config.json`) still applies underneath.
 - The older `config.audit` section is inherited as well, but its `ignore` list is added to the one of the package.
-- Without these sections in the root, every package uses its own configuration.
+- Without these sections in the root, every package uses its own configuration, but advisories block only according to the root and global configuration.
 - Environment variables have the highest priority: `COMPOSER_POLICY_ADVISORIES_BLOCK=0` turns off blocking by advisories only, `COMPOSER_NO_SECURITY_BLOCKING=1` turns off all blocking. Use them for emergencies, not as a permanent setup.
-- Composer 2.9 also blocks insecure versions but has no `policy`: use `config.audit.ignore` there. Its `composer install` does not support `COMPOSER_NO_SECURITY_BLOCKING`, so the variable does not help with `uni:install`.
+- Composer 2.9 also blocks insecure versions but has no `policy`: use `config.audit.ignore` there.
 
-An ignored advisory is not reported by `composer audit` either. To unblock the installation but keep the advisory in the audit report, use `"ignore-id": { "PKSA-b567-hr8h-6y87": { "on-audit": false } }`. See the Composer documentation for all `policy` options.
+An ignored advisory is not reported by `composer audit` either. To allow the version but keep the advisory in the audit report, use `"ignore-id": { "PKSA-b567-hr8h-6y87": { "on-audit": false } }`. See the Composer documentation for all `policy` options.
 
 ## Composer Commands in the Monorepo Root
 

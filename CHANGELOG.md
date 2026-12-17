@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions correspond to git tags (`vX.Y.Z`).
 
+## [2.3.1] - 2026-12-17
+
+### Fixed
+- `uni:install`, `uni:build` and `composer install` in a local package failed when a security advisory affected a version already present in the monorepo `composer.lock`. Such versions are now installed, like with a regular `composer install` from a lock file. New and updated dependencies are still checked when the monorepo lock is resolved. If CI relied on these commands to detect vulnerable versions, add a `composer audit` step.
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
@@ -149,7 +154,9 @@ First tagged release.
 - Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
 - Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
 
-[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/SteadyUA/unicorn/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/SteadyUA/unicorn/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/SteadyUA/unicorn/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/SteadyUA/unicorn/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/SteadyUA/unicorn/compare/v2.0.1...v2.1.0
