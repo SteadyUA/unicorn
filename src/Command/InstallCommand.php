@@ -6,6 +6,7 @@ use Composer\Command\BaseCommand;
 use SteadyUa\Unicorn\Action\AbstractAction;
 use SteadyUa\Unicorn\Action\BackupAction;
 use SteadyUa\Unicorn\Action\InstallAction;
+use SteadyUa\Unicorn\Action\InstalledHookAction;
 use SteadyUa\Unicorn\Provider;
 use SteadyUa\Unicorn\Utils;
 use Symfony\Component\Console\Input\InputArgument;
@@ -77,11 +78,15 @@ class InstallCommand extends BaseCommand
         $utils = new Utils($io, $output);
 
         // a failure of any package rolls back all of them
+        $hookCmd = new InstalledHookAction($utils, $packages);
         $cmd = AbstractAction::emptyCmd();
-        $cmd->setNext((new BackupAction())->addInstall($packages))
+        $cmd->setNext($hookCmd)
+            ->setNext((new BackupAction())->addInstall($packages))
             ->setNext(new InstallAction($utils, $packages));
 
-        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir()) ? self::FAILURE : self::SUCCESS;
+        $res = AbstractAction::runLocked($cmd, $io, $this->provider->getDir());
+
+        return $res || $hookCmd->isFailed() ? self::FAILURE : self::SUCCESS;
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

@@ -65,6 +65,14 @@ abstract class IntegrationTestCase extends TestCase
         rmdir($dir);
     }
 
+    protected function setPackageScript(string $packageDir, string $name, string $command): void
+    {
+        $file = $this->fixtureDir . '/' . $packageDir . '/composer.json';
+        $json = json_decode(file_get_contents($file), true);
+        $json['scripts'][$name] = $command;
+        file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+    }
+
     /** Composer fails in the package itself, the monorepo is installed successfully */
     protected function breakPackageInstall(string $packageDir): void
     {

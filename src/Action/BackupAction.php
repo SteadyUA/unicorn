@@ -4,6 +4,7 @@ namespace SteadyUa\Unicorn\Action;
 
 use Composer\IO\IOInterface;
 use Composer\Package\PackageInterface;
+use Throwable;
 
 /**
  * The first step of a chain: backs up the files the next steps change.
@@ -62,7 +63,13 @@ class BackupAction extends AbstractAction
     {
         $this->backup->backup();
         parent::exec($io);
-        $this->backup->clean();
+        try {
+            $this->backup->clean();
+        } catch (Throwable $e) {
+            // the changes are done, a partly removed backup could not be restored anyway
+            $io->writeError('<warning>The backup is not removed: ' . $e->getMessage() . '</warning>');
+            $io->writeError('<warning>Run uni:doctor to find what is left.</warning>');
+        }
     }
 
     public function undo(IOInterface $io): void

@@ -48,6 +48,38 @@ class MonorepoLockTest extends TestCase
         );
     }
 
+    public function testReadOnlyLockFileOfAnotherUserWorks(): void
+    {
+        $first = new MonorepoLock($this->dir);
+        touch($first->getFile());
+        chmod($first->getFile(), 0444);
+
+        $this->assertTrue($first->acquire());
+        $this->assertTrue((new MonorepoLock($this->dir))->isLocked());
+        $first->release();
+    }
+
+    public function testNewLockFileIsWritableForOtherUsers(): void
+    {
+        $lock = new MonorepoLock($this->dir);
+        $this->assertTrue($lock->acquire());
+        $lock->release();
+
+        $this->assertSame(0666, fileperms($lock->getFile()) & 0777);
+    }
+
+    public function testDisabledLockNeverBlocks(): void
+    {
+        $lock = new MonorepoLock($this->dir);
+        $this->assertTrue($lock->acquire());
+
+        $disabled = new MonorepoLock($this->dir, false);
+        $this->assertTrue($disabled->acquire());
+        $this->assertFalse($disabled->isLocked());
+        $disabled->release();
+        $lock->release();
+    }
+
     public function testOtherMonorepoIsNotLocked(): void
     {
         $lock = new MonorepoLock($this->dir);

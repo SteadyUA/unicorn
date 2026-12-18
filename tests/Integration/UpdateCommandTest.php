@@ -198,6 +198,21 @@ class UpdateCommandTest extends IntegrationTestCase
         $this->assertSame([], glob($loggerDir . '/*.bak'));
     }
 
+    public function testInstalledHookRunsForReinstalledPackages(): void
+    {
+        $this->setPackageScript('apps/web', 'post-uni-install', 'touch hook-ran');
+        $this->setPackageScript('packages/utils', 'post-uni-install', 'touch hook-ran');
+        $this->assertSuccessful($this->runComposerCommand(['uni:install']));
+        @unlink($this->fixtureDir . '/apps/web/hook-ran');
+        @unlink($this->fixtureDir . '/packages/utils/hook-ran');
+
+        $process = $this->runComposerCommand(['uni:update', 'demo/logger:^1.0.0']);
+
+        $this->assertSuccessful($process);
+        $this->assertFileExists($this->fixtureDir . '/apps/web/hook-ran');
+        $this->assertFileDoesNotExist($this->fixtureDir . '/packages/utils/hook-ran', 'utils is not reinstalled');
+    }
+
     public function testRollbackKeepsVendorOfPackages(): void
     {
         $this->assertSuccessful($this->runComposerCommand(['uni:install']));

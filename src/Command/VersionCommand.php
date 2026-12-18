@@ -7,6 +7,7 @@ use RuntimeException;
 use SteadyUa\Unicorn\Action\AbstractAction;
 use SteadyUa\Unicorn\Action\BackupAction;
 use SteadyUa\Unicorn\Action\InstallAction;
+use SteadyUa\Unicorn\Action\InstalledHookAction;
 use SteadyUa\Unicorn\Action\RunScriptsAction;
 use SteadyUa\Unicorn\Action\VerUpdateFilesAction;
 use SteadyUa\Unicorn\Provider;
@@ -93,20 +94,22 @@ class VersionCommand extends BaseCommand
             $newVersion
         );
         $installCmd = new InstallAction($utils, $install, false);
+        $hookCmd = new InstalledHookAction($utils, $install);
 
         $cmd = AbstractAction::emptyCmd();
-        $cmd->setNext($backupCmd)
+        $cmd->setNext($hookCmd)
+            ->setNext($backupCmd)
             ->setNext($updateCmd)
             ->setNext($installCmd)
         ;
         $scripts = $this->provider->getPostUpdateScripts();
         if ($scripts) {
-            $installCmd->setNext(
-                new RunScriptsAction($utils, $scripts, $install)
-            );
+            $installCmd->setNext(new RunScriptsAction($utils, $scripts, $install));
         }
 
-        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir());
+        $res = AbstractAction::runLocked($cmd, $io, $this->provider->getDir());
+
+        return $res || $hookCmd->isFailed() ? self::FAILURE : self::SUCCESS;
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

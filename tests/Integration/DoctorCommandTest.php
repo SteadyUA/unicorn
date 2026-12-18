@@ -92,13 +92,17 @@ class DoctorCommandTest extends IntegrationTestCase
         // as left by an interrupted command
         mkdir($this->fixtureDir . '/packages/logger/vendor.bak');
         file_put_contents($this->fixtureDir . '/composer.lock.bak', '{}');
+        mkdir($this->fixtureDir . '/apps/web/vendor.install.bak');
 
         $process = $this->runComposerCommand(['uni:doctor']);
         $output = $process->getOutput();
         $this->assertTrue($process->isSuccessful(), $output . $process->getErrorOutput());
         $this->assertStringContainsString('Leftover backup: ./packages/logger/vendor.bak', $output);
         $this->assertStringContainsString('Leftover backup: ./composer.lock.bak', $output);
-        $this->assertStringContainsString('Run uni:install without arguments', $output);
+        $this->assertStringContainsString('Leftover backup: ./apps/web/vendor.install.bak', $output);
+        $this->assertStringContainsString('run uni:install without arguments', $output);
+        $this->assertStringContainsString('uni:update or uni:version was interrupted', $output);
+        $this->assertStringContainsString('left by an older plugin version', $output);
 
         // a running command keeps its backups
         $lock = new MonorepoLock($this->fixtureDir);

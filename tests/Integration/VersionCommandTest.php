@@ -109,4 +109,20 @@ class VersionCommandTest extends IntegrationTestCase
             }
         }
     }
+
+    public function testInstalledHookRunsForReinstalledPackages(): void
+    {
+        $this->setPackageScript('apps/web', 'post-uni-install', 'touch hook-ran');
+        $this->setPackageScript('packages/utils', 'post-uni-install', 'touch hook-ran');
+        $install = $this->runComposerCommand(['uni:install']);
+        $this->assertTrue($install->isSuccessful(), $install->getErrorOutput() . $install->getOutput());
+        @unlink($this->fixtureDir . '/apps/web/hook-ran');
+        @unlink($this->fixtureDir . '/packages/utils/hook-ran');
+
+        $process = $this->runComposerCommand(['uni:version', 'minor', '-n', '-d', 'packages/logger']);
+
+        $this->assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
+        $this->assertFileExists($this->fixtureDir . '/apps/web/hook-ran');
+        $this->assertFileDoesNotExist($this->fixtureDir . '/packages/utils/hook-ran', 'utils is not reinstalled');
+    }
 }

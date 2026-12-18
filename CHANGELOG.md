@@ -9,6 +9,7 @@ Versions correspond to git tags (`vX.Y.Z`).
 ## [Unreleased]
 
 ### Added
+- `post-uni-install` script of a local package: runs in the package after `uni:install`, `uni:update` or `uni:version` has successfully reinstalled it, e.g. to restart a long-running process. It does not run after a rollback.
 - `uni:doctor` reports backups left by an interrupted `uni:install`, `uni:update` or `uni:version`.
 
 ### Changed

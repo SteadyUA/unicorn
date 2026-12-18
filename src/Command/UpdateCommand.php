@@ -9,6 +9,7 @@ use Composer\Package\Version\VersionParser;
 use SteadyUa\Unicorn\Action\AbstractAction;
 use SteadyUa\Unicorn\Action\BackupAction;
 use SteadyUa\Unicorn\Action\InstallAction;
+use SteadyUa\Unicorn\Action\InstalledHookAction;
 use SteadyUa\Unicorn\Action\ReqTryInstallAction;
 use SteadyUa\Unicorn\Action\ReqUpdateFilesAction;
 use SteadyUa\Unicorn\Action\RootUpdateFileAction;
@@ -178,6 +179,7 @@ class UpdateCommand extends BaseCommand
         $rootUpdateCmd = new RootUpdateFileAction($rootFile, $rootChanges);
         $tryInstallCmd = new ReqTryInstallAction($this->provider->getDir());
         $installCmd = new InstallAction($utils, $install);
+        $hookCmd = new InstalledHookAction($utils, $install);
 
         $scripts = $this->provider->getPostUpdateScripts();
         if ($scripts) {
@@ -185,13 +187,17 @@ class UpdateCommand extends BaseCommand
         }
 
         $cmd = AbstractAction::emptyCmd();
-        $cmd->setNext($backupCmd)
+        $cmd->setNext($hookCmd)
+            ->setNext($backupCmd)
             ->setNext($updateCmd)
             ->setNext($rootUpdateCmd)
             ->setNext($tryInstallCmd)
             ->setNext($installCmd)
         ;
-        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir()) ? self::FAILURE : self::SUCCESS;
+
+        $res = AbstractAction::runLocked($cmd, $io, $this->provider->getDir());
+
+        return $res || $hookCmd->isFailed() ? self::FAILURE : self::SUCCESS;
     }
 
     private function findRootSection(array $rootJson, string $name): ?string

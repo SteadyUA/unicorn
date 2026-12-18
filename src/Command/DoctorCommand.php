@@ -231,9 +231,13 @@ class DoctorCommand extends BaseCommand
     private function checkBackups(string $root, OutputInterface $output): void
     {
         $output->writeln("\n<info>Checking for leftover backups...</info>");
-        if ((new MonorepoLock($root))->isLocked()) {
-            $output->writeln("  Skipped: another unicorn command is changing the monorepo.");
-            return;
+        try {
+            if ((new MonorepoLock($root))->isLocked()) {
+                $output->writeln("  Skipped: another unicorn command is changing the monorepo.");
+                return;
+            }
+        } catch (\Throwable $e) {
+            $output->writeln("  <error>Cannot check the lock:</error> " . $e->getMessage());
         }
 
         $dirs = [$root];
@@ -246,18 +250,37 @@ class DoctorCommand extends BaseCommand
         }
 
         $pathUtil = new \SteadyUa\Unicorn\PathUtil($root);
-        $found = [];
+        $advice = [];
         foreach (array_unique($dirs) as $dir) {
             foreach (glob($dir . '/*.bak') ?: [] as $backup) {
-                $found[] = $backup;
                 $output->writeln("  <error>Leftover backup:</error> <comment>./" . $pathUtil->relative($backup) . "</comment>");
+                $advice[$this->backupAdvice(basename($backup), $dir === $root)] = true;
             }
         }
 
-        if (empty($found)) {
+        if (empty($advice)) {
             $output->writeln("  No leftover backups found.");
-        } else {
-            $output->writeln("  A command was interrupted. Run <comment>uni:install</comment> without arguments to restore or reinstall the packages.");
+            return;
         }
+        foreach (array_keys($advice) as $line) {
+            $output->writeln("  " . $line);
+        }
+    }
+
+    private function backupAdvice(string $name, bool $isRoot): string
+    {
+        if (str_ends_with($name, '.install.bak')) {
+            return "<comment>*.install.bak</comment>: left by an older plugin version, remove it.";
+        }
+        // uni:install moves vendor and composer.lock of packages, it restores them on the next run
+        if (!$isRoot && in_array($name, ['vendor.bak', 'composer.lock.bak'], true)) {
+            return "<comment>vendor.bak</comment>, <comment>composer.lock.bak</comment> of a package:"
+                . " run <comment>uni:install</comment> without arguments to restore or reinstall the packages.";
+        }
+
+        // copies of the files uni:update and uni:version change
+        return "<comment>composer.json.bak</comment>, monorepo <comment>composer.lock.bak</comment>:"
+            . " uni:update or uni:version was interrupted. Compare each with the current file,"
+            . " then restore it (<comment>mv file.bak file</comment>) or remove it.";
     }
 }

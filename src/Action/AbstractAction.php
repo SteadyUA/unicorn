@@ -55,7 +55,13 @@ abstract class AbstractAction
     public static function runLocked(AbstractAction $cmd, IOInterface $io, string $monorepoDir): int
     {
         $lock = new MonorepoLock($monorepoDir);
-        if (!$lock->acquire()) {
+        try {
+            $acquired = $lock->acquire();
+        } catch (Throwable $e) {
+            $io->writeError('<error>' . $e->getMessage() . '</error>');
+            return 1;
+        }
+        if (!$acquired) {
             $io->writeError('<error>Another unicorn command is changing this monorepo, wait until it finishes.</error>');
             return 1;
         }

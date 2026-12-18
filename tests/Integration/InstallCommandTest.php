@@ -68,4 +68,48 @@ class InstallCommandTest extends IntegrationTestCase
         $this->assertFileExists($webDir . '/vendor/marker', 'nothing must be reinstalled');
         $this->assertSame([], glob($webDir . '/*.bak'));
     }
+
+    public function testInstalledHookRunsAfterSuccess(): void
+    {
+        // the hook runs once the command is done: the backup is already removed
+        $this->setPackageScript('apps/web', 'post-uni-install', 'test ! -e vendor.bak && touch hook-ran');
+
+        $process = $this->runComposerCommand(['uni:install']);
+
+        $this->assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
+        $this->assertFileExists($this->fixtureDir . '/apps/web/hook-ran');
+        $this->assertFileDoesNotExist($this->fixtureDir . '/apps/worker/hook-ran');
+        $this->assertSame([], glob($this->fixtureDir . '/apps/web/*.bak'));
+    }
+
+    public function testInstalledHookDoesNotRunAfterRollback(): void
+    {
+        $this->setPackageScript('apps/web', 'post-uni-install', 'touch hook-ran');
+        $this->breakPackageInstall('apps/worker');
+
+        $process = $this->runComposerCommand(['uni:install']);
+
+        $this->assertFalse($process->isSuccessful());
+        $this->assertStringContainsString('undo changes', $process->getOutput() . $process->getErrorOutput());
+        $this->assertFileDoesNotExist($this->fixtureDir . '/apps/web/hook-ran');
+    }
+
+    public function testFailedInstalledHookKeepsInstallation(): void
+    {
+        $install = $this->runComposerCommand(['uni:install']);
+        $this->assertTrue($install->isSuccessful(), $install->getErrorOutput() . $install->getOutput());
+        $webDir = $this->fixtureDir . '/apps/web';
+        file_put_contents($webDir . '/vendor/marker', 'old');
+        $this->setPackageScript('apps/web', 'post-uni-install', 'exit 1');
+
+        $process = $this->runComposerCommand(['uni:install']);
+
+        $output = $process->getOutput() . $process->getErrorOutput();
+        $this->assertFalse($process->isSuccessful(), $output);
+        $this->assertStringContainsString('installed, but post-uni-install failed', $output);
+        $this->assertStringNotContainsString('undo changes', $output);
+        $this->assertFileDoesNotExist($webDir . '/vendor/marker', 'the new vendor is kept');
+        $this->assertFileExists($webDir . '/vendor/autoload.php');
+        $this->assertSame([], glob($webDir . '/*.bak'));
+    }
 }

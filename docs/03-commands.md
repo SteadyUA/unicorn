@@ -15,7 +15,8 @@ Initializes or restores the monorepo dependencies.
 - If a list of local packages is provided, it behaves like running `composer install` inside each of those packages. Use `self` to refer to the package in the current directory.
 - The `vendor` directory and `composer.lock` of every package are backed up before the installation starts. If the installation of any package fails or times out, all packages are restored, so the monorepo keeps working with the previous dependencies. The command still returns an error.
 - While the command runs, the packages have no `vendor` directory. If the command is interrupted (Ctrl+C, a killed CI job), run `composer uni:install` without arguments: it restores or reinstalls every package. `uni:doctor` reports the backups left behind.
-- `uni:install`, `uni:update` and `uni:version` cannot run at the same time in one monorepo, a second one fails right away. This also applies to a script that calls one of them while another is running.
+- `uni:install`, `uni:update` and `uni:version` cannot run at the same time in one monorepo, a second one fails right away. This also applies to a script that calls one of them while another is running. On Windows this check is not available, do not run them at the same time.
+- Runs the [`post-uni-install`](#hook-post-uni-install) script of the reinstalled packages after a successful installation.
 
 > **Important**: You should run this command every time you pull code changes during development (e.g., after `git pull`) to ensure that all local dependencies are properly symlinked and the dependencies tree is updated.
 
@@ -23,6 +24,34 @@ Initializes or restores the monorepo dependencies.
 ```bash
 composer uni:install
 ```
+
+#### Hook: `post-uni-install`
+
+A script with this name in the `composer.json` of a local package runs in the package directory once `uni:install`, `uni:update` or `uni:version` has successfully reinstalled the package. It is meant for long-running processes (a server, queue workers) that load the autoloader once at startup and must be restarted with the new `vendor`.
+
+- It runs after the whole command has succeeded: all packages are installed, `post-update-scripts` have passed and the backups are removed. The `vendor` directory is complete and final.
+- It does not run if the command fails and the changes are rolled back, so a rollback needs no restart.
+- It runs only in the packages the command has reinstalled.
+- If it fails, the installation is kept and the command returns an error.
+
+For example, touch a file a file watcher reacts to:
+
+```json
+{
+    "scripts": {
+        "post-uni-install": "touch var/.restart"
+    }
+}
+```
+
+```bash
+# the directory of the file is watched, it is not replaced during the installation
+inotifywait -m -e attrib,close_write --format '%f' var | while read -r file; do
+    [ "$file" = .restart ] && systemctl restart my-app
+done
+```
+
+Do not watch `vendor` itself: the installation replaces the directory, and a watch on it is lost.
 
 ---
 
@@ -36,6 +65,7 @@ Updates the specified packages across all dependents in the monorepo.
 - After the `composer.json` files are changed, the monorepo lock is updated and the affected packages, including the ones that use the package transitively, are reinstalled.
 - Edits files safely: the changed `composer.json` files, the monorepo `composer.lock`, and the `vendor` and `composer.lock` of the reinstalled packages are restored if the update fails.
 - Executes scripts defined in `post-update-scripts` (in the root `composer.json`) after a successful update. See [Additional Configuration Options](01-getting-started.md#additional-configuration-options) for an example.
+- Runs the [`post-uni-install`](#hook-post-uni-install) script of the reinstalled packages after a successful update.
 
 **Options:**
 - `--root`: Also write the constraint to the `require` section of the root `composer.json`, without asking. A package that is not installed yet can be added this way (a constraint is required).
@@ -103,7 +133,7 @@ Diagnoses the state of the monorepo and detects configuration issues.
 - Validates the root `composer.json` configuration.
 - Checks all local package directories for valid `composer.json` files and proper placement.
 - Verifies if the monorepo is initialized properly.
-- Reports backups (`*.bak`) left by an interrupted `uni:install`, `uni:update` or `uni:version`.
+- Reports backups (`*.bak`) left by an interrupted `uni:install`, `uni:update` or `uni:version`, and how to recover from each of them.
 - Scans for orphaned dependencies (local packages that are not required by any other package; packages of type `project` are skipped).
 
 Unlike other commands, `uni:doctor` is available even when the plugin fails to initialize, so you can use it to diagnose an **Initialization error**.
@@ -153,6 +183,7 @@ This command will:
 4. Perform a test installation to ensure the monorepo remains stable.
 5. Execute any scripts defined in `post-update-scripts` for the affected packages.
 6. Automatically roll back all version changes if any installation or script execution errors occur.
+7. Run the [`post-uni-install`](#hook-post-uni-install) script of the reinstalled packages.
 
 ---
 
