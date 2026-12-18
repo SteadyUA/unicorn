@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions correspond to git tags (`vX.Y.Z`).
 
-## [Unreleased]
+## [2.4.0] - 2026-12-18
 
 ### Added
 - `post-uni-install` script of a local package: runs in the package after `uni:install`, `uni:update` or `uni:version` has successfully reinstalled it, e.g. to restart a long-running process. It does not run after a rollback.
@@ -169,7 +169,8 @@ First tagged release.
 - Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
 - Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
 
-[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/SteadyUA/unicorn/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/SteadyUA/unicorn/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/SteadyUA/unicorn/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/SteadyUA/unicorn/compare/v2.1.1...v2.2.0
