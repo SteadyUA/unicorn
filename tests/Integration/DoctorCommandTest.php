@@ -2,6 +2,7 @@
 
 namespace SteadyUa\Unicorn\Tests\Integration;
 
+use SteadyUa\Unicorn\MonorepoLock;
 use Symfony\Component\Process\Process;
 
 class DoctorCommandTest extends IntegrationTestCase
@@ -78,5 +79,36 @@ class DoctorCommandTest extends IntegrationTestCase
         } finally {
             $this->removeDirectory($tempDir);
         }
+    }
+
+    public function testDoctorReportsLeftoverBackups(): void
+    {
+        $install = $this->runComposerCommand(['uni:install']);
+        $this->assertTrue($install->isSuccessful(), $install->getErrorOutput() . $install->getOutput());
+
+        $process = $this->runComposerCommand(['uni:doctor']);
+        $this->assertStringContainsString('No leftover backups found', $process->getOutput());
+
+        // as left by an interrupted command
+        mkdir($this->fixtureDir . '/packages/logger/vendor.bak');
+        file_put_contents($this->fixtureDir . '/composer.lock.bak', '{}');
+
+        $process = $this->runComposerCommand(['uni:doctor']);
+        $output = $process->getOutput();
+        $this->assertTrue($process->isSuccessful(), $output . $process->getErrorOutput());
+        $this->assertStringContainsString('Leftover backup: ./packages/logger/vendor.bak', $output);
+        $this->assertStringContainsString('Leftover backup: ./composer.lock.bak', $output);
+        $this->assertStringContainsString('Run uni:install without arguments', $output);
+
+        // a running command keeps its backups
+        $lock = new MonorepoLock($this->fixtureDir);
+        $this->assertTrue($lock->acquire());
+        try {
+            $process = $this->runComposerCommand(['uni:doctor']);
+        } finally {
+            $lock->release();
+        }
+        $this->assertStringContainsString('another unicorn command is changing the monorepo', $process->getOutput());
+        $this->assertStringNotContainsString('Leftover backup', $process->getOutput());
     }
 }

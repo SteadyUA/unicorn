@@ -40,7 +40,7 @@ class WhyCommand extends BaseDependencyCommand
         ;
     }
 
-    public function requireComposer(bool $disablePlugins = null, bool $disableScripts = null): Composer
+    public function requireComposer(?bool $disablePlugins = null, ?bool $disableScripts = null): Composer
     {
         return $this->provider->uniComposer();
     }

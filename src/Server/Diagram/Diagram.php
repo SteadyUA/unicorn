@@ -11,7 +11,7 @@ class Diagram
     private int $index = 1;
     private ?string $current;
 
-    public function __construct(string $current = null)
+    public function __construct(?string $current = null)
     {
         $this->current = $current;
     }

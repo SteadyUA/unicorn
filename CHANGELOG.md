@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions correspond to git tags (`vX.Y.Z`).
 
+## [Unreleased]
+
+### Added
+- `uni:doctor` reports backups left by an interrupted `uni:install`, `uni:update` or `uni:version`.
+
+### Changed
+- `uni:install` rolls back all packages if one of them fails, like `uni:update` and `uni:version`. It used to keep the packages that were installed successfully and restore only the failed one.
+- `uni:install` keeps its backup with the `.bak` suffix. A `.install.bak` left by an interrupted run of an older version is no longer recovered automatically: rename it to `.bak` or remove it.
+- `uni:update` of a local package installs it together with its dependents, so `post-update-scripts` now run for the updated package too. It used to be installed by a separate `composer uni:install` before them.
+
+### Fixed
+- `uni:install`, `uni:update` and `uni:version` could not undo their changes if another of them ran at the same time, or was called by a script of the running one: the second command deleted the backup of the first. Now only one of them runs at a time in a monorepo, a second one fails right away.
+- PHP 8.4+ deprecation notices about implicitly nullable parameters, which made composer commands fail when deprecations are converted to errors.
+
 ## [2.3.1] - 2026-12-17
 
 ### Fixed

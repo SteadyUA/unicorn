@@ -7,8 +7,8 @@ use Composer\Json\JsonFile;
 use Composer\Package\PackageInterface;
 use Composer\Package\Version\VersionParser;
 use SteadyUa\Unicorn\Action\AbstractAction;
+use SteadyUa\Unicorn\Action\BackupAction;
 use SteadyUa\Unicorn\Action\InstallAction;
-use SteadyUa\Unicorn\Action\ReqBackupAction;
 use SteadyUa\Unicorn\Action\ReqTryInstallAction;
 use SteadyUa\Unicorn\Action\ReqUpdateFilesAction;
 use SteadyUa\Unicorn\Action\RootUpdateFileAction;
@@ -166,16 +166,17 @@ class UpdateCommand extends BaseCommand
             }
         }
 
+        // updated local packages are reinstalled along with their dependents
+        $install += $this->localPackages($localPackages);
+
         $utils = new Utils($io, $output);
-        $backupCmd = new ReqBackupAction(
-            $changes,
-            $install + $this->localPackages($localPackages),
-            $this->provider->getDir() . '/composer.lock',
-            $rootChanges ? [$rootFile] : []
-        );
+        $backupCmd = (new BackupAction())
+            ->addFiles($this->provider->getDir() . '/composer.lock', ...($rootChanges ? [$rootFile] : []))
+            ->addPackageFiles(array_column($changes, 'pkg'))
+            ->addInstall($install);
         $updateCmd = new ReqUpdateFilesAction($changes);
         $rootUpdateCmd = new RootUpdateFileAction($rootFile, $rootChanges);
-        $tryInstallCmd = new ReqTryInstallAction(array_keys($localPackages), $this->provider->getDir());
+        $tryInstallCmd = new ReqTryInstallAction($this->provider->getDir());
         $installCmd = new InstallAction($utils, $install);
 
         $scripts = $this->provider->getPostUpdateScripts();
@@ -190,7 +191,7 @@ class UpdateCommand extends BaseCommand
             ->setNext($tryInstallCmd)
             ->setNext($installCmd)
         ;
-        return AbstractAction::runCmd($cmd, $io) ? self::FAILURE : self::SUCCESS;
+        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir()) ? self::FAILURE : self::SUCCESS;
     }
 
     private function findRootSection(array $rootJson, string $name): ?string

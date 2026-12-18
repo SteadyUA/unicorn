@@ -13,7 +13,9 @@ Initializes or restores the monorepo dependencies.
 - If called without parameters and the global `vendor` directory does not exist, it installs all dependencies for the entire monorepo.
 - If the global `vendor` directory exists, it verifies the consistency of package requirements against `composer.lock`.
 - If a list of local packages is provided, it behaves like running `composer install` inside each of those packages. Use `self` to refer to the package in the current directory.
-- The `vendor` directory and `composer.lock` of a package are backed up before it is reinstalled. If the installation fails or times out, they are restored, so the package keeps working with the previous dependencies. The command still returns an error.
+- The `vendor` directory and `composer.lock` of every package are backed up before the installation starts. If the installation of any package fails or times out, all packages are restored, so the monorepo keeps working with the previous dependencies. The command still returns an error.
+- While the command runs, the packages have no `vendor` directory. If the command is interrupted (Ctrl+C, a killed CI job), run `composer uni:install` without arguments: it restores or reinstalls every package. `uni:doctor` reports the backups left behind.
+- `uni:install`, `uni:update` and `uni:version` cannot run at the same time in one monorepo, a second one fails right away. This also applies to a script that calls one of them while another is running.
 
 > **Important**: You should run this command every time you pull code changes during development (e.g., after `git pull`) to ensure that all local dependencies are properly symlinked and the dependencies tree is updated.
 
@@ -101,6 +103,7 @@ Diagnoses the state of the monorepo and detects configuration issues.
 - Validates the root `composer.json` configuration.
 - Checks all local package directories for valid `composer.json` files and proper placement.
 - Verifies if the monorepo is initialized properly.
+- Reports backups (`*.bak`) left by an interrupted `uni:install`, `uni:update` or `uni:version`.
 - Scans for orphaned dependencies (local packages that are not required by any other package; packages of type `project` are skipped).
 
 Unlike other commands, `uni:doctor` is available even when the plugin fails to initialize, so you can use it to diagnose an **Initialization error**.

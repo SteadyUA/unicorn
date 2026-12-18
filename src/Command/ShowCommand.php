@@ -42,7 +42,7 @@ EOT);
         parent::initialize($input, $output);
     }
 
-    public function tryComposer(bool $disablePlugins = null, bool $disableScripts = null): Composer
+    public function tryComposer(?bool $disablePlugins = null, ?bool $disableScripts = null): Composer
     {
         if (!isset($this->composer)) {
             $this->composer = $this->provider->uniComposer();
@@ -61,7 +61,7 @@ EOT);
         return $this->composer;
     }
 
-    public function requireComposer(bool $disablePlugins = null, bool $disableScripts = null): Composer
+    public function requireComposer(?bool $disablePlugins = null, ?bool $disableScripts = null): Composer
     {
         return $this->tryComposer($disablePlugins, $disableScripts);
     }

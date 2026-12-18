@@ -47,7 +47,7 @@ class LocalPathDownloader implements DownloaderInterface
         return $this->sourceDownloader->getInstallationSource();
     }
 
-    public function download(PackageInterface $package, $path, PackageInterface $prevPackage = null): PromiseInterface
+    public function download(PackageInterface $package, $path, ?PackageInterface $prevPackage = null): PromiseInterface
     {
         return $this->sourceDownloader->download($package, $path, $prevPackage);
     }
@@ -56,7 +56,7 @@ class LocalPathDownloader implements DownloaderInterface
         $type,
         PackageInterface $package,
         $path,
-        PackageInterface $prevPackage = null
+        ?PackageInterface $prevPackage = null
     ): PromiseInterface {
         return $this->sourceDownloader->prepare($type, $package, $path, $prevPackage);
     }
@@ -110,7 +110,7 @@ class LocalPathDownloader implements DownloaderInterface
         $type,
         PackageInterface $package,
         $path,
-        PackageInterface $prevPackage = null
+        ?PackageInterface $prevPackage = null
     ): PromiseInterface {
         return $this->sourceDownloader->cleanup($type, $package, $path, $prevPackage);
     }

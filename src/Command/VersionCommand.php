@@ -5,9 +5,9 @@ namespace SteadyUa\Unicorn\Command;
 use Composer\Command\BaseCommand;
 use RuntimeException;
 use SteadyUa\Unicorn\Action\AbstractAction;
+use SteadyUa\Unicorn\Action\BackupAction;
 use SteadyUa\Unicorn\Action\InstallAction;
 use SteadyUa\Unicorn\Action\RunScriptsAction;
-use SteadyUa\Unicorn\Action\VerBackupAction;
 use SteadyUa\Unicorn\Action\VerUpdateFilesAction;
 use SteadyUa\Unicorn\Provider;
 use SteadyUa\Unicorn\Utils;
@@ -82,7 +82,11 @@ class VersionCommand extends BaseCommand
         $install = $this->provider->getDepends($package, true);
         $install = [$package->getName() => $package] + $install;
 
-        $backupCmd = new VerBackupAction($package, $blocked, $install, $this->provider->getDir() . '/composer.lock');
+        $backupCmd = (new BackupAction())
+            ->addFiles($this->provider->getDir() . '/composer.lock')
+            ->addPackageFiles([$package])
+            ->addPackageFiles($blocked)
+            ->addInstall($install);
         $updateCmd = new VerUpdateFilesAction(
             $package,
             $blocked,
@@ -102,7 +106,7 @@ class VersionCommand extends BaseCommand
             );
         }
 
-        return AbstractAction::runCmd($cmd, $io);
+        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir());
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

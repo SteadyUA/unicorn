@@ -8,8 +8,7 @@ use Composer\Util\Filesystem;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SteadyUa\Unicorn\Action\AbstractAction;
-use SteadyUa\Unicorn\Action\ReqBackupAction;
-use SteadyUa\Unicorn\Action\VerBackupAction;
+use SteadyUa\Unicorn\Action\BackupAction;
 
 class BackupActionTest extends TestCase
 {
@@ -34,18 +33,9 @@ class BackupActionTest extends TestCase
         (new Filesystem())->removeDirectory($this->dir);
     }
 
-    public static function backupActions(): array
+    public function testMonorepoLockIsRestoredOnFailure(): void
     {
-        return [
-            'uni:update' => [fn (Package $p, string $lock) => new ReqBackupAction([['pkg' => $p]], [], $lock)],
-            'uni:version' => [fn (Package $p, string $lock) => new VerBackupAction($p, [], [], $lock)],
-        ];
-    }
-
-    /** @dataProvider backupActions */
-    public function testMonorepoLockIsRestoredOnFailure(callable $factory): void
-    {
-        $result = $this->runChain($factory, true);
+        $result = $this->runChain(true);
 
         $this->assertSame(1, $result);
         $this->assertSame('original lock', file_get_contents($this->lockFile));
@@ -53,17 +43,16 @@ class BackupActionTest extends TestCase
         $this->assertFileDoesNotExist($this->lockFile . '.bak');
     }
 
-    /** @dataProvider backupActions */
-    public function testMonorepoLockBackupIsCleanedOnSuccess(callable $factory): void
+    public function testMonorepoLockBackupIsCleanedOnSuccess(): void
     {
-        $result = $this->runChain($factory, false);
+        $result = $this->runChain(false);
 
         $this->assertSame(0, $result);
         $this->assertSame('updated lock', file_get_contents($this->lockFile));
         $this->assertFileDoesNotExist($this->lockFile . '.bak');
     }
 
-    private function runChain(callable $factory, bool $fail): int
+    private function runChain(bool $fail): int
     {
         $lockFile = $this->lockFile;
         $jsonFile = $this->dir . '/pkg/composer.json';
@@ -84,7 +73,8 @@ class BackupActionTest extends TestCase
         };
 
         $cmd = AbstractAction::emptyCmd();
-        $cmd->setNext($factory($this->package, $lockFile))->setNext($change);
+        $backup = (new BackupAction())->addFiles($lockFile)->addPackageFiles([$this->package]);
+        $cmd->setNext($backup)->setNext($change);
 
         return AbstractAction::runCmd($cmd, new NullIO());
     }

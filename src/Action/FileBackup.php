@@ -15,21 +15,18 @@ class FileBackup
     /** @var array<string, bool> path => existed before backup */
     private array $moved = [];
 
-    private string $suffix;
+    private const SUFFIX = '.bak';
+
     private Filesystem $filesystem;
 
-    /**
-     * @param string $suffix nested backups of the same paths must use different suffixes
-     */
-    public function __construct(string $suffix = '.bak')
+    public function __construct()
     {
-        $this->suffix = $suffix;
         $this->filesystem = new Filesystem();
     }
 
     private function backupPath(string $filePath): string
     {
-        return $filePath . $this->suffix;
+        return $filePath . self::SUFFIX;
     }
 
     public function addFile(string $filePath): void

@@ -8,6 +8,7 @@ use Composer\Command\BaseCommand;
 use Composer\Package\Loader\ArrayLoader;
 use Composer\Package\Loader\ValidatingArrayLoader;
 use Composer\Package\Version\VersionParser;
+use SteadyUa\Unicorn\MonorepoLock;
 use SteadyUa\Unicorn\Provider;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -178,6 +179,8 @@ class DoctorCommand extends BaseCommand
             $output->writeln("  Path <comment>$url</comment>: Found $count valid packages.");
         }
 
+        $this->checkBackups($root, $output);
+
         $output->writeln("\n<info>Checking initialization...</info>");
         if (!file_exists($root . '/composer.lock') || !is_dir($root . '/vendor')) {
             $output->writeln("  <error>Not initialized.</error> Run <comment>uni:install</comment> to initialize the monorepo.");
@@ -220,5 +223,41 @@ class DoctorCommand extends BaseCommand
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Backups are left by an interrupted uni:install, uni:update or uni:version.
+     */
+    private function checkBackups(string $root, OutputInterface $output): void
+    {
+        $output->writeln("\n<info>Checking for leftover backups...</info>");
+        if ((new MonorepoLock($root))->isLocked()) {
+            $output->writeln("  Skipped: another unicorn command is changing the monorepo.");
+            return;
+        }
+
+        $dirs = [$root];
+        try {
+            foreach ($this->provider->localRepo()->getPackages() as $package) {
+                $dirs[] = realpath($package->getDistUrl()) ?: $package->getDistUrl();
+            }
+        } catch (\Throwable $e) {
+            $output->writeln("  <error>Error loading local packages:</error> only the monorepo root is checked.");
+        }
+
+        $pathUtil = new \SteadyUa\Unicorn\PathUtil($root);
+        $found = [];
+        foreach (array_unique($dirs) as $dir) {
+            foreach (glob($dir . '/*.bak') ?: [] as $backup) {
+                $found[] = $backup;
+                $output->writeln("  <error>Leftover backup:</error> <comment>./" . $pathUtil->relative($backup) . "</comment>");
+            }
+        }
+
+        if (empty($found)) {
+            $output->writeln("  No leftover backups found.");
+        } else {
+            $output->writeln("  A command was interrupted. Run <comment>uni:install</comment> without arguments to restore or reinstall the packages.");
+        }
     }
 }

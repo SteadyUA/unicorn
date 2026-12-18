@@ -153,6 +153,51 @@ class UpdateCommandTest extends IntegrationTestCase
         return null;
     }
 
+    public function testRollbackRestoresVendorOfPackageInstalledByNestedUniInstall(): void
+    {
+        $this->assertSuccessful($this->runComposerCommand(['uni:install']));
+        $loggerDir = $this->fixtureDir . '/packages/logger';
+        file_put_contents($loggerDir . '/vendor/marker', 'old');
+        $loggerLock = file_get_contents($loggerDir . '/composer.lock');
+        // the nested uni:install of logger succeeds, the following install of its dependent fails
+        $this->breakPackageInstall('apps/web');
+        $this->assertSuccessful($this->runComposerCommand(['install']));
+
+        $process = $this->runComposerCommand(['uni:update', 'demo/logger:^1.0.0']);
+
+        $output = $process->getOutput() . $process->getErrorOutput();
+        $this->assertFalse($process->isSuccessful(), $output);
+        $this->assertMatchesRegularExpression('/installing packages:.*demo\/logger/', $output);
+        $this->assertStringContainsString('undo changes', $output);
+        $this->assertStringNotContainsString('stopped', $output);
+        $this->assertFileExists($loggerDir . '/vendor/marker', 'the backup of the outer command must survive' . "\n" . $output);
+        $this->assertSame($loggerLock, file_get_contents($loggerDir . '/composer.lock'));
+        $this->assertSame([], glob($loggerDir . '/*.bak'));
+    }
+
+    public function testScriptCannotRunUniInstallDuringUpdate(): void
+    {
+        $this->assertSuccessful($this->runComposerCommand(['uni:install']));
+        $loggerDir = $this->fixtureDir . '/packages/logger';
+        file_put_contents($loggerDir . '/vendor/marker', 'old');
+        // post-update-scripts run "test" in the updated packages
+        $file = $loggerDir . '/composer.json';
+        $json = json_decode(file_get_contents($file), true);
+        $json['scripts']['test'] = 'composer uni:install demo/logger';
+        file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        $this->assertSuccessful($this->runComposerCommand(['install']));
+
+        $process = $this->runComposerCommand(['uni:update', 'demo/logger:^1.0.0']);
+
+        $output = $process->getOutput() . $process->getErrorOutput();
+        $this->assertFalse($process->isSuccessful(), $output);
+        $this->assertStringContainsString('Another unicorn command', $output);
+        $this->assertStringContainsString('undo changes', $output);
+        $this->assertStringNotContainsString('stopped', $output);
+        $this->assertFileExists($loggerDir . '/vendor/marker', 'the backup of the outer command must survive' . "\n" . $output);
+        $this->assertSame([], glob($loggerDir . '/*.bak'));
+    }
+
     public function testRollbackKeepsVendorOfPackages(): void
     {
         $this->assertSuccessful($this->runComposerCommand(['uni:install']));

@@ -424,7 +424,7 @@ class Provider
         }
     }
 
-    public function uniComposer(IOInterface $io = null): Composer
+    public function uniComposer(?IOInterface $io = null): Composer
     {
         if (isset($this->uniComposer)) {
             return $this->uniComposer;

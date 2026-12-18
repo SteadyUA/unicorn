@@ -3,6 +3,9 @@
 namespace SteadyUa\Unicorn\Command;
 
 use Composer\Command\BaseCommand;
+use SteadyUa\Unicorn\Action\AbstractAction;
+use SteadyUa\Unicorn\Action\BackupAction;
+use SteadyUa\Unicorn\Action\InstallAction;
 use SteadyUa\Unicorn\Provider;
 use SteadyUa\Unicorn\Utils;
 use Symfony\Component\Console\Input\InputArgument;
@@ -70,9 +73,15 @@ class InstallCommand extends BaseCommand
             }
         }
 
-        $utils = new Utils($this->getIO(), $output);
+        $io = $this->getIO();
+        $utils = new Utils($io, $output);
 
-        return $utils->install($packages);
+        // a failure of any package rolls back all of them
+        $cmd = AbstractAction::emptyCmd();
+        $cmd->setNext((new BackupAction())->addInstall($packages))
+            ->setNext(new InstallAction($utils, $packages));
+
+        return AbstractAction::runLocked($cmd, $io, $this->provider->getDir()) ? self::FAILURE : self::SUCCESS;
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

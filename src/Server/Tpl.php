@@ -64,7 +64,7 @@ class Tpl
         return $tpl;
     }
 
-    public function block(string $blockName, callable $closure = null): self
+    public function block(string $blockName, ?callable $closure = null): self
     {
         if (!$this->loaded) {
             $this->blocks[$blockName] = $closure ?? function () { };

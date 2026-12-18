@@ -7,27 +7,20 @@ use RuntimeException;
 
 class ReqTryInstallAction extends AbstractAction
 {
-    private array $packageName;
     private string $monorepoDir;
 
-    /**
-     * @param string[] $packageName local packages to install
-     * @param string $monorepoDir without local packages, only the monorepo itself is installed there
-     */
-    public function __construct(array $packageName, string $monorepoDir)
+    public function __construct(string $monorepoDir)
     {
-        $this->packageName = $packageName;
         $this->monorepoDir = $monorepoDir;
     }
 
+    /**
+     * Refreshes the monorepo lock with the changed composer.json files, without reinstalling
+     * local packages: they are installed by the next steps.
+     */
     public function exec(IOInterface $io): void
     {
-        if (empty($this->packageName)) {
-            // refreshes the monorepo lock without reinstalling every local package
-            $this->run($io, 'composer install', $this->monorepoInstallCommand());
-        } else {
-            $this->run($io, 'composer uni:install', 'composer uni:install -v ' . implode(' ', $this->packageName));
-        }
+        $this->run($io, 'composer install', $this->monorepoInstallCommand());
 
         parent::exec($io);
     }

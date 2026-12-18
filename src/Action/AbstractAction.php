@@ -4,6 +4,7 @@ namespace SteadyUa\Unicorn\Action;
 
 use Composer\IO\IOInterface;
 use Composer\Package\PackageInterface;
+use SteadyUa\Unicorn\MonorepoLock;
 use Throwable;
 
 abstract class AbstractAction
@@ -48,6 +49,23 @@ abstract class AbstractAction
         return 0;
     }
 
+    /**
+     * Runs the chain while no other command changes the monorepo, the undo included.
+     */
+    public static function runLocked(AbstractAction $cmd, IOInterface $io, string $monorepoDir): int
+    {
+        $lock = new MonorepoLock($monorepoDir);
+        if (!$lock->acquire()) {
+            $io->writeError('<error>Another unicorn command is changing this monorepo, wait until it finishes.</error>');
+            return 1;
+        }
+        try {
+            return self::runCmd($cmd, $io);
+        } finally {
+            $lock->release();
+        }
+    }
+
     public function setNext(AbstractAction $next): AbstractAction
     {
         $this->next = $next;
@@ -68,13 +86,5 @@ abstract class AbstractAction
     protected function packageVendorDir(PackageInterface $package): string
     {
         return $package->getDistUrl()  . '/vendor';
-    }
-
-    /** @param PackageInterface[] $packages */
-    protected function addInstallBackup(FileBackup $backup, array $packages): void
-    {
-        foreach ($packages as $package) {
-            $backup->addMove($this->packageVendorDir($package), $this->packageLockFile($package));
-        }
     }
 }

@@ -61,22 +61,6 @@ class FileBackupTest extends TestCase
         $this->assertInstall('new');
     }
 
-    public function testNestedBackupsWithDifferentSuffixes(): void
-    {
-        $this->writeInstall('old');
-        $outer = $this->backup();
-        $outer->backup();
-
-        $inner = $this->backup('.install.bak');
-        $inner->backup();
-        $this->writeInstall('new');
-        $inner->clean();
-
-        $outer->restore();
-
-        $this->assertInstall('old');
-    }
-
     public function testMissingCopiedFileIsTakenFromInterruptedBackup(): void
     {
         $file = $this->dir . '/composer.json';
@@ -89,9 +73,9 @@ class FileBackupTest extends TestCase
         $this->assertSame('original', file_get_contents($file));
     }
 
-    private function backup(string $suffix = '.bak'): FileBackup
+    private function backup(): FileBackup
     {
-        $backup = new FileBackup($suffix);
+        $backup = new FileBackup();
         $backup->addMove($this->dir . '/vendor', $this->dir . '/composer.lock');
 
         return $backup;
