@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions correspond to git tags (`vX.Y.Z`).
 
+## [2.4.1] - 2026-12-18
+
+### Fixed
+- `uni:doctor` rejected a path repository whose directory name contains `-` or `.` (e.g. `./worker-media`) as invalid and stopped without checking anything else. Any directory inside the monorepo root is accepted now; a repository pointing outside of it (`../…`) or at a missing directory is reported.
+- `uni:doctor` did not check the package of a path repository that names a single directory (e.g. `./site`) and reported 0 packages for it.
+- `uni:doctor` stripped every leading `.` and `/` from a path repository url, so `./.tools/*` was checked as `./tools/*`.
+
 ## [2.4.0] - 2026-12-18
 
 ### Added
@@ -169,7 +176,8 @@ First tagged release.
 - Composer plugin that manages a monorepo of PHP packages with a shared dependency set, configured by `unicorn.json`.
 - Commands: `uni:install`, `uni:update`, `uni:version`, `uni:run`, `uni:build`, `uni:show`, `uni:why`, `uni:why-not`, `uni:namespace`, `uni:server` (web UI with dependency diagrams).
 
-[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/SteadyUA/unicorn/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/SteadyUA/unicorn/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/SteadyUA/unicorn/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/SteadyUA/unicorn/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/SteadyUA/unicorn/compare/v2.2.0...v2.3.0

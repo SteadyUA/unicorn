@@ -67,13 +67,19 @@ class DoctorCommand extends BaseCommand
             foreach ($repos as $repo) {
                 if (isset($repo['type']) && $repo['type'] === 'path' && isset($repo['url'])) {
                     $url = $repo['url'];
-                    $parts = explode('/', rtrim(ltrim($url, './'), '/'));
-                    if (count($parts) == 0 || !preg_match('/^[a-z0-9_]+$/i', $parts[0])) {
+                    // strip only the "./" prefix: ltrim() would also eat the dot of "./.tools"
+                    $relUrl = rtrim(preg_replace('#^(\./)+#', '', $url), '/');
+                    $top = explode('/', $relUrl)[0];
+                    if ($top === '' || $top === '.' || $top === '..' || strpbrk($top, '*?[{\\') !== false) {
                         throw new \Exception("Invalid path repository url: $url");
                     }
-                    $globs[$url] = rtrim($root . '/' . ltrim($url, './'), '/');
+                    $globs[$url] = $root . '/' . $relUrl;
                     $pathPackageCounts[$url] = 0;
-                    $queue[] = $root . '/' . $parts[0];
+                    if (is_dir($root . '/' . $top)) {
+                        $queue[$root . '/' . $top] = $root . '/' . $top;
+                    } else {
+                        $output->writeln("<comment>Warning:</comment> directory <comment>./$top</comment> of path repository <comment>$url</comment> does not exist.");
+                    }
                 }
             }
             $output->writeln("<info>Config:</info> monorepo root composer.json is valid.");
@@ -87,90 +93,85 @@ class DoctorCommand extends BaseCommand
         $notStable = $this->provider->getMinimumStability() !== 'stable';
         
         while (!empty($queue)) {
-            $currentDir = array_pop($queue);
-            $dirIterator = new \DirectoryIterator($currentDir);
+            $itemPath = array_pop($queue);
+            $relPath = ltrim(str_replace($root, '', $itemPath), '/');
 
-            foreach ($dirIterator as $item) {
-                if ($item->isDot() || !$item->isDir()) {
-                    continue;
+            // Find if this directory matches any of the glob patterns
+            $matchedUrl = null;
+            foreach ($globs as $url => $globStr) {
+                if (fnmatch($globStr, $itemPath, FNM_PATHNAME)) {
+                    $matchedUrl = $url;
+                    break;
                 }
+            }
 
-                $name = $item->getFilename();
-                // Ignore vendor (and its backups), node_modules, and hidden directories
-                if ($name === 'vendor' || preg_match('/^vendor\..*bak$/', $name) || $name === 'node_modules' || str_starts_with($name, '.')) {
-                    continue;
+            $composerJsonFile = $itemPath . '/composer.json';
+            $hasComposerJson = file_exists($composerJsonFile);
+
+            $shouldRecurse = true;
+
+            if ($matchedUrl === null) {
+                // 2.1: Doesn't match glob, but has composer.json -> Misplaced Directory
+                if ($hasComposerJson) {
+                    $output->writeln("  <error>Misplaced Directory:</error> Directory <comment>./$relPath</comment> does not match any package glob pattern.");
+                    $shouldRecurse = false; // Found a package (even if misplaced), no need to go deeper
                 }
-
-                $itemPath = $item->getPathname();
-                $relPath = ltrim(str_replace($root, '', $itemPath), '/');
-
-                // Find if this directory matches any of the glob patterns
-                $matchedUrl = null;
-                foreach ($globs as $url => $globStr) {
-                    if (fnmatch($globStr, $itemPath, FNM_PATHNAME)) {
-                        $matchedUrl = $url;
-                        break;
-                    }
-                }
-
-                $composerJsonFile = $itemPath . '/composer.json';
-                $hasComposerJson = file_exists($composerJsonFile);
-
-                $shouldRecurse = true;
-
-                if ($matchedUrl === null) {
-                    // 2.1: Doesn't match glob, but has composer.json -> Misplaced Directory
-                    if ($hasComposerJson) {
-                        $output->writeln("  <error>Misplaced Directory:</error> Directory <comment>./$relPath</comment> does not match any package glob pattern.");
-                        $shouldRecurse = false; // Found a package (even if misplaced), no need to go deeper
-                    }
+            } else {
+                // Matches glob
+                if (!$hasComposerJson) {
+                    // 2.2.1: Matches glob but no composer.json
+                    $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> matches glob but has no composer.json.");
+                    $shouldRecurse = false; // Matches the intended depth, but invalid. Stop here.
                 } else {
-                    // Matches glob
-                    if (!$hasComposerJson) {
-                        // 2.2.1: Matches glob but no composer.json
-                        $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> matches glob but has no composer.json.");
-                        $shouldRecurse = false; // Matches the intended depth, but invalid. Stop here.
-                    } else {
-                        // 2.2.2: Matches glob and has composer.json -> validate
-                        try {
-                            $jsonFile = new JsonFile($composerJsonFile);
-                            $jsonData = $jsonFile->read();
-                            
-                            // Inject dummy version if missing, as path repos do this dynamically
-                            if (!isset($jsonData['version']) && $notStable) {
-                                $jsonData['version'] = '1.0.0';
-                            }
-
-                            $loader = new ValidatingArrayLoader(
-                                new ArrayLoader(new VersionParser()),
-                                true, // strictName
-                                null,
-                                ValidatingArrayLoader::CHECK_ALL
-                            );
-                            $loader->load($jsonData);
-
-                            $pathPackageCounts[$matchedUrl]++;
-                            $validPackages++;
-                        } catch (ParsingException $e) {
-                            $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> has an invalid composer.json: " . $e->getMessage());
-                        } catch (\Exception $e) {
-                            $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> failed validation:");
-                            $errors = explode("\n", $e->getMessage());
-                            foreach ($errors as $errorLine) {
-                                $errorLine = trim($errorLine);
-                                if ($errorLine === 'Invalid package information:' || $errorLine === '') {
-                                    continue;
-                                }
-                                $output->writeln("    - " . $errorLine);
-                            }
-                        }
+                    // 2.2.2: Matches glob and has composer.json -> validate
+                    try {
+                        $jsonFile = new JsonFile($composerJsonFile);
+                        $jsonData = $jsonFile->read();
                         
-                        $shouldRecurse = false; // Valid package found, no need to go deeper
-                    }
-                }
+                        // Inject dummy version if missing, as path repos do this dynamically
+                        if (!isset($jsonData['version']) && $notStable) {
+                            $jsonData['version'] = '1.0.0';
+                        }
 
-                if ($shouldRecurse) {
-                    $queue[] = $itemPath;
+                        $loader = new ValidatingArrayLoader(
+                            new ArrayLoader(new VersionParser()),
+                            true, // strictName
+                            null,
+                            ValidatingArrayLoader::CHECK_ALL
+                        );
+                        $loader->load($jsonData);
+
+                        $pathPackageCounts[$matchedUrl]++;
+                        $validPackages++;
+                    } catch (ParsingException $e) {
+                        $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> has an invalid composer.json: " . $e->getMessage());
+                    } catch (\Exception $e) {
+                        $output->writeln("  <error>Invalid Package:</error> Directory <comment>./$relPath</comment> failed validation:");
+                        $errors = explode("\n", $e->getMessage());
+                        foreach ($errors as $errorLine) {
+                            $errorLine = trim($errorLine);
+                            if ($errorLine === 'Invalid package information:' || $errorLine === '') {
+                                continue;
+                            }
+                            $output->writeln("    - " . $errorLine);
+                        }
+                    }
+                    
+                    $shouldRecurse = false; // Valid package found, no need to go deeper
+                }
+            }
+
+            if ($shouldRecurse) {
+                foreach (new \DirectoryIterator($itemPath) as $item) {
+                    if ($item->isDot() || !$item->isDir()) {
+                        continue;
+                    }
+                    $name = $item->getFilename();
+                    // Ignore vendor (and its backups), node_modules, and hidden directories
+                    if ($name === 'vendor' || preg_match('/^vendor\..*bak$/', $name) || $name === 'node_modules' || str_starts_with($name, '.')) {
+                        continue;
+                    }
+                    $queue[] = $item->getPathname();
                 }
             }
         }

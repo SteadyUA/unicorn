@@ -61,6 +61,53 @@ class DoctorCommandTest extends IntegrationTestCase
         }
     }
 
+    public function testDoctorAcceptsPathRepositoryNames(): void
+    {
+        $file = $this->fixtureDir . '/composer.json';
+        $json = json_decode(file_get_contents($file), true);
+        $json['repositories'][] = ['type' => 'path', 'url' => './worker-media'];
+        $json['repositories'][] = ['type' => 'path', 'url' => './.tools/*'];
+        $json['repositories'][] = ['type' => 'path', 'url' => './missing-dir/*'];
+        file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+
+        mkdir($this->fixtureDir . '/worker-media');
+        file_put_contents($this->fixtureDir . '/worker-media/composer.json', json_encode([
+            'name' => 'demo/worker-media',
+            'version' => '0.0.1',
+            'type' => 'library',
+        ]));
+        mkdir($this->fixtureDir . '/.tools/lint', 0777, true);
+        file_put_contents($this->fixtureDir . '/.tools/lint/composer.json', json_encode([
+            'name' => 'demo/lint',
+            'version' => '0.0.1',
+            'type' => 'library',
+        ]));
+
+        $process = $this->runComposerCommand(['uni:doctor']);
+        $output = $process->getOutput() . $process->getErrorOutput();
+
+        $this->assertTrue($process->isSuccessful(), $output);
+        $this->assertStringContainsString('monorepo root composer.json is valid', $output);
+        $this->assertStringContainsString('Path ./worker-media: Found 1 valid packages', $output);
+        $this->assertStringContainsString('Path ./.tools/*: Found 1 valid packages', $output);
+        $this->assertStringContainsString('directory ./missing-dir of path repository ./missing-dir/* does not exist', $output);
+        $this->assertStringNotContainsString('Misplaced Directory', $output);
+    }
+
+    public function testDoctorRejectsPathRepositoryOutsideRoot(): void
+    {
+        $file = $this->fixtureDir . '/composer.json';
+        $json = json_decode(file_get_contents($file), true);
+        $json['repositories'][] = ['type' => 'path', 'url' => '../elsewhere/*'];
+        file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+
+        $process = $this->runComposerCommand(['uni:doctor']);
+        $output = $process->getOutput() . $process->getErrorOutput();
+
+        $this->assertFalse($process->isSuccessful(), $output);
+        $this->assertStringContainsString('Invalid path repository url: ../elsewhere/*', $output);
+    }
+
     public function testDoctorCommandOutsideMonorepo()
     {
         $tempDir = sys_get_temp_dir() . '/unicorn_test_outside_' . uniqid();
